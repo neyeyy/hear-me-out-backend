@@ -35,7 +35,7 @@ const MOOD_WELLBEING = { HAPPY: 4, STRESSED: 3, ANXIOUS: 2, SAD: 1 };
    "Average" reference line with a direct end label (same pattern as
    the two-line "Users / Average" reference the dashboard mimics),
    and a hover crosshair + caption for the exact value per entry. */
-function TrendChart({ points, color, pointLabels = false, yLabel }) {
+function TrendChart({ points, color, pointLabels = false, yLabel, showAverage = true }) {
   const [hoverIdx, setHoverIdx] = useState(null);
   if (!points || points.length < 2) return null;
 
@@ -78,8 +78,12 @@ function TrendChart({ points, color, pointLabels = false, yLabel }) {
           ))}
 
           {/* Average reference line, direct-labeled at its end (no legend needed for one series) */}
-          <line x1={padX} x2={width - padX} y1={avgY} y2={avgY} stroke="#C7CBDC" strokeWidth="1.5" strokeDasharray="4 4" />
-          <text x={width - padX} y={avgY - 6} textAnchor="end" fontSize="10" fontWeight="700" fill="#A8AECB" fontFamily="'Poppins',sans-serif">Average</text>
+          {showAverage && (
+            <>
+              <line x1={padX} x2={width - padX} y1={avgY} y2={avgY} stroke="#C7CBDC" strokeWidth="1.5" strokeDasharray="4 4" />
+              <text x={width - padX} y={avgY - 6} textAnchor="end" fontSize="10" fontWeight="700" fill="#A8AECB" fontFamily="'Poppins',sans-serif">Average</text>
+            </>
+          )}
 
           {!pointLabels && (
             <>
@@ -94,21 +98,32 @@ function TrendChart({ points, color, pointLabels = false, yLabel }) {
             <line x1={xFor(hoverIdx)} x2={xFor(hoverIdx)} y1={padT} y2={padT + innerH} stroke={color} strokeWidth="1" strokeDasharray="2 3" opacity="0.4" />
           )}
 
-          {points.map((p, i) => (
-            <g key={i}>
-              {pointLabels && (
-                <text x={xFor(i)} y={yFor(p.y) - 10} textAnchor="middle" fontSize="13">{p.emoji}</text>
-              )}
-              <circle cx={xFor(i)} cy={yFor(p.y)} r={hoverIdx === i ? 6 : 4} fill="#fff" stroke={color} strokeWidth="2.5" />
-            </g>
-          ))}
+          {points.map((p, i) => {
+            const markerColor = p.color || color;
+            return (
+              <g key={i}>
+                {pointLabels && (
+                  <text
+                    x={xFor(i)} y={yFor(p.y) - 10} textAnchor="middle"
+                    fontSize={p.color ? "11" : "13"}
+                    fontWeight={p.color ? "700" : "400"}
+                    fill={p.color ? markerColor : undefined}
+                    fontFamily={p.color ? "'Poppins',sans-serif" : undefined}
+                  >{p.emoji}</text>
+                )}
+                <circle cx={xFor(i)} cy={yFor(p.y)} r={hoverIdx === i ? 7 : 5} fill="#fff" stroke={markerColor} strokeWidth="2.5" />
+              </g>
+            );
+          })}
         </svg>
       </div>
       <div style={{ fontSize: "11px", color: "#7B7F9E", textAlign: "center", fontFamily: "'Poppins',sans-serif", minHeight: "15px" }}>
         {hoverIdx !== null && (
           <>
             <strong style={{ color: "#2D3047" }}>{points[hoverIdx].label}</strong>
-            {" · "}{points[hoverIdx].x.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+            {points[hoverIdx].x instanceof Date && (
+              <>{" · "}{points[hoverIdx].x.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</>
+            )}
           </>
         )}
       </div>
@@ -1604,24 +1619,32 @@ export default function CounselorDashboard() {
                   </div>
                   <span style={s.cardSub}>{total} students total</span>
                 </div>
-                <div style={s.riskBars}>
-                  {[
+                {(() => {
+                  const riskRows = [
                     { label:"High Risk",   value:high,   color:"#F87171" },
                     { label:"Medium Risk", value:medium, color:"#F9A72B" },
                     { label:"Low Risk",    value:low,    color:"#38C9B8" },
-                  ].map(r => (
-                    <div key={r.label} style={s.riskBarItem}>
-                      <div style={s.riskBarHeader}>
-                        <span style={{ ...s.riskLabel, color:r.color }}>{r.label}</span>
-                        <span style={{ ...s.riskCount, color:r.color }}>{r.value} student{r.value !== 1 ? "s" : ""}</span>
+                  ];
+                  const riskPoints = riskRows.map(r => ({
+                    y: r.value, color: r.color, emoji: r.label,
+                    label: `${r.label}: ${r.value} student${r.value !== 1 ? "s" : ""}`,
+                  }));
+                  return (
+                    <>
+                      <TrendChart points={riskPoints} color="#D7DAE8" pointLabels showAverage={false} />
+                      <div style={s.riskBars}>
+                        {riskRows.map(r => (
+                          <div key={r.label} style={s.riskLegendRow}>
+                            <span style={{ ...s.dot, background:r.color }} />
+                            <span style={{ ...s.riskLabel, color:r.color }}>{r.label}</span>
+                            <span style={{ ...s.riskCount, color:r.color }}>{r.value} student{r.value !== 1 ? "s" : ""}</span>
+                            <span style={s.riskPct}>{total > 0 ? Math.round(r.value/total*100) : 0}%</span>
+                          </div>
+                        ))}
                       </div>
-                      <div style={s.riskTrack}>
-                        <div style={{ ...s.riskFill, width: total > 0 ? `${Math.round(r.value/total*100)}%` : "0%", background:r.color }} />
-                      </div>
-                      <span style={s.riskPct}>{total > 0 ? Math.round(r.value/total*100) : 0}% of all students</span>
-                    </div>
-                  ))}
-                </div>
+                    </>
+                  );
+                })()}
               </div>
 
               <div style={s.card}>
@@ -2967,14 +2990,11 @@ const s = {
   },
 
   /* analytics */
-  riskBars: { display: "flex", flexDirection: "column", gap: "18px" },
-  riskBarItem: {},
-  riskBarHeader: { display: "flex", justifyContent: "space-between", marginBottom: "6px" },
-  riskLabel: { fontSize: "13px", fontWeight: "700", fontFamily: "'Poppins',sans-serif" },
+  riskBars: { display: "flex", flexDirection: "column", gap: "10px" },
+  riskLegendRow: { display: "flex", alignItems: "center", gap: "8px" },
+  riskLabel: { fontSize: "13px", fontWeight: "700", fontFamily: "'Poppins',sans-serif", flex: 1 },
   riskCount: { fontSize: "13px", fontWeight: "700", fontFamily: "'Poppins',sans-serif" },
-  riskTrack: { height: "10px", background: "#F0F2F8", borderRadius: "99px", overflow: "hidden", marginBottom: "4px" },
-  riskFill: { height: "100%", borderRadius: "99px", transition: "width 0.6s ease" },
-  riskPct: { fontSize: "11px", color: "#A8AECB", fontFamily: "'Poppins',sans-serif" },
+  riskPct: { fontSize: "11px", color: "#A8AECB", fontFamily: "'Poppins',sans-serif", width: "32px", textAlign: "right" },
 
   sessionGrid: {
     display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px",
