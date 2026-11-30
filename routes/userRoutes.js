@@ -3,6 +3,7 @@ const router = express.Router();
 
 const User = require("../models/User");
 const Assessment = require("../models/Assessment");
+const Mood = require("../models/Mood");
 const authMiddleware = require("../middleware/authMiddleware");
 
 router.get("/students", authMiddleware, async (req, res) => {
@@ -34,6 +35,31 @@ router.get("/students", authMiddleware, async (req, res) => {
 
   } catch (error) {
     console.log("❌ Fetch students error:", error.message);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// GET /api/users/students/:id/profile — powers the counselor's Student Profile
+// view: the student's basic info plus their full assessment and mood history.
+// (Appointment history is already loaded dashboard-wide via /appointments and
+// filtered client-side, so it isn't duplicated here.)
+router.get("/students/:id/profile", authMiddleware, async (req, res) => {
+  try {
+    const student = await User.findOne(
+      { _id: req.params.id, role: "student" },
+      "name email yearLevel createdAt"
+    );
+    if (!student) return res.status(404).json({ message: "Student not found" });
+
+    const [assessments, moods] = await Promise.all([
+      Assessment.find({ studentId: student._id }).sort({ createdAt: -1 }),
+      Mood.find({ studentId: student._id }).sort({ createdAt: -1 }),
+    ]);
+
+    res.json({ student, assessments, moods });
+
+  } catch (error) {
+    console.log("❌ Fetch student profile error:", error.message);
     res.status(500).json({ message: "Server error" });
   }
 });

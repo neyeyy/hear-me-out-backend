@@ -76,6 +76,10 @@ export default function CounselorDashboard() {
   const [sevFilter,      setSevFilter]    = useState("HIGH");
   const [loading,        setLoading]      = useState(true);
   const [confirmCompleteId, setConfirmCompleteId] = useState(null);
+  // student profile panel
+  const [profileStudent, setProfileStudent] = useState(null);
+  const [profileData,    setProfileData]    = useState(null);
+  const [profileLoading, setProfileLoading] = useState(false);
   // schedule tab
   const [weekOffset,     setWeekOffset]   = useState(0);
   const [ovWeekOffset,   setOvWeekOffset] = useState(0);
@@ -435,6 +439,25 @@ export default function CounselorDashboard() {
     setChatStudent(student);
     setChatMessages([]);
     setChatTyping(false);
+  };
+
+  const openStudentProfile = async (student) => {
+    setProfileStudent(student);
+    setProfileData(null);
+    setProfileLoading(true);
+    try {
+      const res = await API.get(`/users/students/${student._id}/profile`);
+      setProfileData(res.data);
+    } catch (e) {
+      console.log(e);
+    } finally {
+      setProfileLoading(false);
+    }
+  };
+
+  const closeStudentProfile = () => {
+    setProfileStudent(null);
+    setProfileData(null);
   };
 
   const selectConversation = (conv) => {
@@ -1355,7 +1378,11 @@ export default function CounselorDashboard() {
                             const app    = appointments[student._id];
                             const isDone = !app || app.status === "DONE";
                             return (
-                              <div key={student._id} style={{ ...s.studentCard, opacity: isDone ? 0.58 : 1, borderLeft:`3px solid ${color}44` }}>
+                              <div
+                                key={student._id}
+                                onClick={() => openStudentProfile(student)}
+                                style={{ ...s.studentCard, opacity: isDone ? 0.58 : 1, borderLeft:`3px solid ${color}44`, cursor:"pointer" }}
+                              >
                                 <div style={s.studentCardLeft}>
                                   <div style={{ ...s.studentAva, background: sev ? `linear-gradient(135deg,${color}99,${color})` : "linear-gradient(135deg,#A8AECB,#7B7F9E)" }}>
                                     {(student.name || "?").charAt(0).toUpperCase()}
@@ -1380,13 +1407,13 @@ export default function CounselorDashboard() {
                                 </div>
                                 <div style={{ display:"flex", flexDirection:"column", gap:"6px", alignItems:"flex-end" }}>
                                   <div style={s.studentCardActions}>
-                                    <button onClick={() => openChat(student)} style={s.btnChat}>💬 Chat</button>
+                                    <button onClick={(e) => { e.stopPropagation(); openChat(student); }} style={s.btnChat}>💬 Chat</button>
                                     {app && !["DONE", "CANCELLED", "MISSED"].includes(app.status) && (
-                                      <button onClick={() => setConfirmCompleteId(confirmCompleteId === app._id ? null : app._id)} style={s.btnDone}>✓ Done</button>
+                                      <button onClick={(e) => { e.stopPropagation(); setConfirmCompleteId(confirmCompleteId === app._id ? null : app._id); }} style={s.btnDone}>✓ Done</button>
                                     )}
                                   </div>
                                   {app && confirmCompleteId === app._id && (
-                                    <div style={{ display:"flex", alignItems:"center", gap:"8px", background:"#FFF5F5", border:"1.5px solid rgba(248,113,113,0.3)", borderRadius:"10px", padding:"7px 12px" }}>
+                                    <div onClick={(e) => e.stopPropagation()} style={{ display:"flex", alignItems:"center", gap:"8px", background:"#FFF5F5", border:"1.5px solid rgba(248,113,113,0.3)", borderRadius:"10px", padding:"7px 12px" }}>
                                       <span style={{ fontSize:"12px", color:"#F87171", fontWeight:600 }}>Mark as completed?</span>
                                       <button
                                         onClick={() => { handleComplete(app._id); setConfirmCompleteId(null); }}
@@ -2144,6 +2171,131 @@ export default function CounselorDashboard() {
         })()}
       </main>
 
+      {/* ══════════ STUDENT PROFILE PANEL ══════════ */}
+      {profileStudent && (() => {
+        const studentAppts = apptList
+          .filter(a => {
+            const sid = a.studentId && (typeof a.studentId === "object" ? a.studentId._id : a.studentId);
+            return String(sid) === String(profileStudent._id);
+          })
+          .sort((a, b) => new Date(b.scheduleDate || b.createdAt) - new Date(a.scheduleDate || a.createdAt));
+        const assessments = profileData?.assessments || [];
+        const moods        = profileData?.moods || [];
+        const fmtDate = (d) => new Date(d).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+
+        return (
+          <div style={s.modalOverlay} onClick={closeStudentProfile}>
+            <div style={s.spPanel} onClick={(e) => e.stopPropagation()}>
+              <div style={s.spHeader}>
+                <div style={{ display:"flex", alignItems:"center", gap:"12px" }}>
+                  <div style={{ ...s.studentAva, width:"48px", height:"48px", fontSize:"18px", background: profileStudent.severity ? `linear-gradient(135deg,${SEV_COLOR[profileStudent.severity]}99,${SEV_COLOR[profileStudent.severity]})` : "linear-gradient(135deg,#A8AECB,#7B7F9E)" }}>
+                    {(profileStudent.name || "?").charAt(0).toUpperCase()}
+                  </div>
+                  <div>
+                    <h3 style={{ margin:0, fontSize:"18px", fontWeight:"800", color:"#2D3047", fontFamily:"'Poppins',sans-serif" }}>{profileStudent.name}</h3>
+                    <p style={{ margin:"2px 0 0", fontSize:"13px", color:"#7B7F9E" }}>
+                      {profileStudent.email}
+                      {profileStudent.yearLevel && <span style={{ marginLeft:"8px", fontSize:"10px", fontWeight:700, color:"#7C6FCD", background:"rgba(124,111,205,0.1)", padding:"2px 7px", borderRadius:"99px" }}>{profileStudent.yearLevel}</span>}
+                    </p>
+                  </div>
+                </div>
+                <button onClick={closeStudentProfile} style={s.notifClose}>✕</button>
+              </div>
+
+              {profileLoading ? (
+                <div style={{ padding:"40px 0", textAlign:"center", color:"#A8AECB" }}>Loading profile…</div>
+              ) : (
+                <div style={s.spBody}>
+                  {/* Current status */}
+                  <div style={s.spSectionTitle}>Current Status</div>
+                  <div style={{ display:"flex", gap:"10px", flexWrap:"wrap", marginBottom:"20px" }}>
+                    <div style={{ ...s.pill, background: profileStudent.severity ? `${SEV_COLOR[profileStudent.severity]}18` : "#F1F2F6", color: profileStudent.severity ? SEV_COLOR[profileStudent.severity] : "#A8AECB", fontWeight:700 }}>
+                      {profileStudent.severity || "No assessment"} risk
+                    </div>
+                    {profileStudent.score > 0 && (
+                      <div style={{ ...s.pill, background:"#EEF0FD", color:"#5B6BD8", fontWeight:700 }}>Latest score: {profileStudent.score}</div>
+                    )}
+                    <div style={{ ...s.pill, background:"#F0F2F8", color:"#7B7F9E", fontWeight:700 }}>
+                      Joined {new Date(profileStudent.createdAt).toLocaleDateString("en-US", { month:"short", day:"numeric", year:"numeric" })}
+                    </div>
+                  </div>
+
+                  {/* Appointment history */}
+                  <div style={s.spSectionTitle}>Appointment History ({studentAppts.length})</div>
+                  {studentAppts.length === 0 ? (
+                    <p style={s.spEmptyText}>No appointments yet.</p>
+                  ) : (
+                    <div style={{ marginBottom:"20px" }}>
+                      {studentAppts.map(a => (
+                        <div key={a._id} style={s.spRow}>
+                          <div>
+                            <div style={{ fontSize:"13px", fontWeight:700, color:"#2D3047" }}>
+                              {a.scheduleDate ? fmtDate(a.scheduleDate) : "Not scheduled"}
+                            </div>
+                            <div style={{ fontSize:"11px", color:"#A8AECB" }}>
+                              {(a.durationMinutes || 30)} min · {a.severity || "—"} severity
+                            </div>
+                          </div>
+                          <span style={{
+                            ...s.pill, fontSize:"11px",
+                            background: a.status === "DONE" ? "#E6FAF7" : a.status === "MISSED" ? "#F1F2F6" : a.status === "CANCELLED" ? "#FFF0EE" : a.status === "ONGOING" ? "#EEF0FD" : "#FFF8EC",
+                            color:      a.status === "DONE" ? "#38C9B8" : a.status === "MISSED" ? "#9CA3AF" : a.status === "CANCELLED" ? "#F97B6B" : a.status === "ONGOING" ? "#5B6BD8" : "#F9A72B",
+                          }}>
+                            {statusLabel(a.status)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Assessment history */}
+                  <div style={s.spSectionTitle}>Assessment History ({assessments.length})</div>
+                  {assessments.length === 0 ? (
+                    <p style={s.spEmptyText}>No assessments taken yet.</p>
+                  ) : (
+                    <div style={{ marginBottom:"20px" }}>
+                      {assessments.map(a => (
+                        <div key={a._id} style={s.spRow}>
+                          <div>
+                            <div style={{ fontSize:"13px", fontWeight:700, color:"#2D3047" }}>{fmtDate(a.createdAt)}</div>
+                            <div style={{ fontSize:"11px", color:"#A8AECB" }}>
+                              PHQ-9: {a.phq9Score} ({a.phq9Severity}) · GAD-7: {a.gad7Score} ({a.gad7Severity})
+                            </div>
+                          </div>
+                          <span style={{ ...s.pill, fontSize:"11px", background:`${SEV_COLOR[a.severity]}18`, color: SEV_COLOR[a.severity], fontWeight:700 }}>
+                            {a.severity} · {a.score}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Mood history */}
+                  <div style={s.spSectionTitle}>Mood Entries ({moods.length})</div>
+                  {moods.length === 0 ? (
+                    <p style={s.spEmptyText}>No mood entries yet.</p>
+                  ) : (
+                    <div>
+                      {moods.map(m => (
+                        <div key={m._id} style={{ ...s.spRow, alignItems:"flex-start" }}>
+                          <div>
+                            <div style={{ fontSize:"13px", fontWeight:700, color:"#2D3047" }}>
+                              {MOOD_META[m.mood]?.emoji || ""} {m.mood}
+                            </div>
+                            <div style={{ fontSize:"11px", color:"#A8AECB" }}>{fmtDate(m.createdAt)}</div>
+                            {m.note && <div style={{ fontSize:"12px", color:"#7B7F9E", marginTop:"4px", fontStyle:"italic" }}>"{m.note}"</div>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* ══════════ NOTIFICATION PANEL ══════════ */}
       {notifOpen && (
         <>
@@ -2758,6 +2910,34 @@ const s = {
     border: "1.5px solid #E5E7EB", borderRadius: "10px",
     fontSize: "14px", fontWeight: "600", cursor: "pointer",
     fontFamily: "'Poppins',sans-serif",
+  },
+
+  /* ── Student profile panel ── */
+  spPanel: {
+    background: "#fff", borderRadius: "20px",
+    width: "100%", maxWidth: "560px", maxHeight: "84vh",
+    boxShadow: "0 24px 60px rgba(0,0,0,0.18)",
+    display: "flex", flexDirection: "column",
+    overflow: "hidden",
+  },
+  spHeader: {
+    display: "flex", alignItems: "center", justifyContent: "space-between",
+    padding: "22px 26px", borderBottom: "1px solid #F0F2F8", flexShrink: 0,
+  },
+  spBody: {
+    padding: "20px 26px 26px", overflowY: "auto",
+  },
+  spSectionTitle: {
+    fontSize: "12px", fontWeight: "700", color: "#5B6BD8",
+    textTransform: "uppercase", letterSpacing: "0.06em",
+    fontFamily: "'Poppins',sans-serif", marginBottom: "10px",
+  },
+  spEmptyText: {
+    fontSize: "13px", color: "#A8AECB", margin: "0 0 20px",
+  },
+  spRow: {
+    display: "flex", alignItems: "center", justifyContent: "space-between",
+    gap: "12px", padding: "10px 0", borderBottom: "1px solid #F7F8FC",
   },
 
   /* ── Overview date filter ── */
