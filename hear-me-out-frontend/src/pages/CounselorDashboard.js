@@ -30,6 +30,15 @@ const MOOD_META = {
 // the trend chart's y-axis — not a clinical scale.
 const MOOD_WELLBEING = { HAPPY: 4, STRESSED: 3, ANXIOUS: 2, SAD: 1 };
 
+/* ─── case management ───────────────────────────────────────── */
+const CONCERN_OPTIONS = ["Academic", "Family", "Financial", "Personal", "Other"];
+const CASE_STATUS = {
+  ACTIVE:           { label: "Active",            color: "#5B6BD8" },
+  UNDER_MONITORING: { label: "Under Monitoring",   color: "#F9A72B" },
+  REFERRED:         { label: "Referred",           color: "#7C6FCD" },
+  RESOLVED:         { label: "Resolved",           color: "#38C9B8" },
+};
+
 /* ─── Student profile trend chart ───────────────────────────
    A small dependency-free line chart: a solid data line, a dashed
    "Average" reference line with a direct end label (same pattern as
@@ -186,6 +195,11 @@ export default function CounselorDashboard() {
   const [profileData,    setProfileData]    = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [noteText,       setNoteText]       = useState("");
+  const [noteConcerns,     setNoteConcerns]     = useState([]);
+  const [noteInterventions, setNoteInterventions] = useState("");
+  const [noteNextAction,   setNoteNextAction]   = useState("");
+  const [noteFollowUpDate, setNoteFollowUpDate] = useState("");
+  const [noteCaseStatus,   setNoteCaseStatus]   = useState("ACTIVE");
   const [noteSubmitting, setNoteSubmitting] = useState(false);
   const [showApptHistory,   setShowApptHistory]   = useState(false);
   const [showAssessHistory, setShowAssessHistory] = useState(false);
@@ -560,6 +574,12 @@ export default function CounselorDashboard() {
     setShowAssessHistory(false);
     setShowMoodHistory(false);
     setShowNotesHistory(false);
+    setNoteText("");
+    setNoteConcerns([]);
+    setNoteInterventions("");
+    setNoteNextAction("");
+    setNoteFollowUpDate("");
+    setNoteCaseStatus("ACTIVE");
     try {
       const res = await API.get(`/users/students/${student._id}/profile`);
       setProfileData(res.data);
@@ -574,6 +594,15 @@ export default function CounselorDashboard() {
     setProfileStudent(null);
     setProfileData(null);
     setNoteText("");
+    setNoteConcerns([]);
+    setNoteInterventions("");
+    setNoteNextAction("");
+    setNoteFollowUpDate("");
+    setNoteCaseStatus("ACTIVE");
+  };
+
+  const toggleNoteConcern = (concern) => {
+    setNoteConcerns(prev => prev.includes(concern) ? prev.filter(c => c !== concern) : [...prev, concern]);
   };
 
   const submitStudentNote = async () => {
@@ -581,10 +610,26 @@ export default function CounselorDashboard() {
     if (!text || !profileStudent || noteSubmitting) return;
     setNoteSubmitting(true);
     try {
-      const res = await API.post(`/users/students/${profileStudent._id}/notes`, { text });
+      const res = await API.post(`/users/students/${profileStudent._id}/notes`, {
+        text,
+        concerns:      noteConcerns,
+        interventions: noteInterventions.trim(),
+        nextAction:    noteNextAction.trim(),
+        followUpDate:  noteFollowUpDate || null,
+        caseStatus:    noteCaseStatus,
+      });
       if (res.data.success) {
-        setProfileData(prev => ({ ...prev, notes: [res.data.note, ...(prev?.notes || [])] }));
+        setProfileData(prev => ({
+          ...prev,
+          notes: [res.data.note, ...(prev?.notes || [])],
+          caseStatus: res.data.note.caseStatus,
+        }));
         setNoteText("");
+        setNoteConcerns([]);
+        setNoteInterventions("");
+        setNoteNextAction("");
+        setNoteFollowUpDate("");
+        setNoteCaseStatus("ACTIVE");
       }
     } catch (e) {
       console.log(e);
@@ -2324,7 +2369,9 @@ export default function CounselorDashboard() {
         const assessments = profileData?.assessments || [];
         const moods        = profileData?.moods || [];
         const notes         = profileData?.notes || [];
+        const caseStatus     = profileData?.caseStatus || "ACTIVE";
         const fmtDate = (d) => new Date(d).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+        const fmtDay  = (d) => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
         const scorePoints = [...assessments].reverse().map(a => ({
           x: new Date(a.createdAt), y: a.score, label: `Score ${a.score} (${a.severity})`,
@@ -2360,6 +2407,9 @@ export default function CounselorDashboard() {
                   {/* Current status */}
                   <div style={s.spSectionTitle}>Current Status</div>
                   <div style={{ display:"flex", gap:"10px", flexWrap:"wrap", marginBottom:"20px" }}>
+                    <div style={{ ...s.pill, background: `${CASE_STATUS[caseStatus].color}18`, color: CASE_STATUS[caseStatus].color, fontWeight:700 }}>
+                      Case: {CASE_STATUS[caseStatus].label}
+                    </div>
                     <div style={{ ...s.pill, background: profileStudent.severity ? `${SEV_COLOR[profileStudent.severity]}18` : "#F1F2F6", color: profileStudent.severity ? SEV_COLOR[profileStudent.severity] : "#A8AECB", fontWeight:700 }}>
                       {profileStudent.severity || "No assessment"} risk
                     </div>
@@ -2380,22 +2430,73 @@ export default function CounselorDashboard() {
                       </button>
                     )}
                   </div>
-                  <div style={{ display:"flex", gap:"8px", marginBottom:"14px", alignItems:"flex-start" }}>
+                  <div style={s.spNoteForm}>
+                    <div style={{ fontSize:"11px", fontWeight:700, color:"#7B7F9E", marginBottom:"6px" }}>Identified concerns</div>
+                    <div style={{ display:"flex", gap:"6px", flexWrap:"wrap", marginBottom:"10px" }}>
+                      {CONCERN_OPTIONS.map(c => (
+                        <button
+                          key={c}
+                          onClick={() => toggleNoteConcern(c)}
+                          style={{
+                            ...s.concernChip,
+                            background: noteConcerns.includes(c) ? "#5B6BD8" : "#F0F2F8",
+                            color:      noteConcerns.includes(c) ? "#fff" : "#7B7F9E",
+                          }}
+                        >
+                          {c}
+                        </button>
+                      ))}
+                    </div>
+
                     <textarea
                       value={noteText}
                       onChange={e => setNoteText(e.target.value)}
-                      placeholder="Add a note about this student's session…"
+                      placeholder="Post-session notes — what was discussed/observed…"
                       rows={2}
                       style={s.spNoteInput}
                     />
+
+                    <textarea
+                      value={noteInterventions}
+                      onChange={e => setNoteInterventions(e.target.value)}
+                      placeholder="Interventions provided…"
+                      rows={2}
+                      style={{ ...s.spNoteInput, marginTop:"8px" }}
+                    />
+
+                    <div style={{ display:"flex", gap:"8px", marginTop:"8px", flexWrap:"wrap" }}>
+                      <input
+                        value={noteNextAction}
+                        onChange={e => setNoteNextAction(e.target.value)}
+                        placeholder="Recommended next action…"
+                        style={{ ...s.spNoteInput, flex:"1 1 180px", minHeight:"38px" }}
+                      />
+                      <input
+                        type="date"
+                        value={noteFollowUpDate}
+                        onChange={e => setNoteFollowUpDate(e.target.value)}
+                        style={{ ...s.spNoteInput, flex:"0 0 150px", minHeight:"38px" }}
+                      />
+                      <select
+                        value={noteCaseStatus}
+                        onChange={e => setNoteCaseStatus(e.target.value)}
+                        style={{ ...s.spNoteInput, flex:"0 0 160px", minHeight:"38px" }}
+                      >
+                        {Object.entries(CASE_STATUS).map(([key, v]) => (
+                          <option key={key} value={key}>{v.label}</option>
+                        ))}
+                      </select>
+                    </div>
+
                     <button
                       onClick={submitStudentNote}
                       disabled={!noteText.trim() || noteSubmitting}
-                      style={{ ...s.modalSaveBtn, flex:"none", padding:"0 16px", minHeight:"38px", opacity: (!noteText.trim() || noteSubmitting) ? 0.5 : 1 }}
+                      style={{ ...s.modalSaveBtn, marginTop:"10px", opacity: (!noteText.trim() || noteSubmitting) ? 0.5 : 1 }}
                     >
-                      {noteSubmitting ? "…" : "Add"}
+                      {noteSubmitting ? "Saving…" : "Add note"}
                     </button>
                   </div>
+
                   {notes.length === 0 ? (
                     <p style={s.spEmptyText}>No notes yet — add one to start tracking this student's sessions.</p>
                   ) : !showNotesHistory ? (
@@ -2405,12 +2506,27 @@ export default function CounselorDashboard() {
                   ) : (
                     <div style={{ marginBottom:"20px" }}>
                       {notes.map(n => (
-                        <div key={n._id} style={{ ...s.spRow, alignItems:"flex-start" }}>
-                          <div>
-                            <div style={{ fontSize:"12.5px", color:"#2D3047" }}>{n.text}</div>
-                            <div style={{ fontSize:"10px", color:"#A8AECB", marginTop:"3px" }}>
-                              {n.counselorId?.name || "Counselor"} · {fmtDate(n.createdAt)}
+                        <div key={n._id} style={{ ...s.spRow, alignItems:"flex-start", flexDirection:"column", gap:"6px" }}>
+                          <div style={{ display:"flex", alignItems:"center", gap:"6px", flexWrap:"wrap" }}>
+                            <span style={{ ...s.pill, fontSize:"10px", background:`${CASE_STATUS[n.caseStatus || "ACTIVE"].color}18`, color:CASE_STATUS[n.caseStatus || "ACTIVE"].color, fontWeight:700 }}>
+                              {CASE_STATUS[n.caseStatus || "ACTIVE"].label}
+                            </span>
+                            {(n.concerns || []).map(c => (
+                              <span key={c} style={{ ...s.pill, fontSize:"10px", background:"#F0F2F8", color:"#7B7F9E" }}>{c}</span>
+                            ))}
+                          </div>
+                          <div style={{ fontSize:"12.5px", color:"#2D3047" }}>{n.text}</div>
+                          {n.interventions && (
+                            <div style={{ fontSize:"12px", color:"#5B6BD8" }}><strong>Interventions:</strong> {n.interventions}</div>
+                          )}
+                          {n.nextAction && (
+                            <div style={{ fontSize:"12px", color:"#7B7F9E" }}>
+                              <strong>Next action:</strong> {n.nextAction}
+                              {n.followUpDate && <> · follow-up {fmtDay(n.followUpDate)}</>}
                             </div>
+                          )}
+                          <div style={{ fontSize:"10px", color:"#A8AECB" }}>
+                            {n.counselorId?.name || "Counselor"} · {fmtDate(n.createdAt)}
                           </div>
                         </div>
                       ))}
@@ -3178,6 +3294,15 @@ const s = {
     border: "2px solid #E5E7EB", borderRadius: "10px",
     fontSize: "13px", fontFamily: "'Lato',sans-serif", color: "#2D3047",
     resize: "vertical", outline: "none", boxSizing: "border-box",
+  },
+  spNoteForm: {
+    background: "#F8F9FC", border: "1px solid #EEF0F6", borderRadius: "12px",
+    padding: "12px", marginBottom: "14px",
+  },
+  concernChip: {
+    border: "none", borderRadius: "99px", padding: "5px 12px",
+    fontSize: "11.5px", fontWeight: 700, fontFamily: "'Lato',sans-serif",
+    cursor: "pointer",
   },
 
   /* ── Overview date filter ── */

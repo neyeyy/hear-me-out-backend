@@ -58,7 +58,9 @@ router.get("/students/:id/profile", authMiddleware, async (req, res) => {
       CounselorNote.find({ studentId: student._id }).sort({ createdAt: -1 }).populate("counselorId", "name"),
     ]);
 
-    res.json({ student, assessments, moods, notes });
+    const caseStatus = notes.length > 0 ? notes[0].caseStatus : "ACTIVE";
+
+    res.json({ student, assessments, moods, notes, caseStatus });
 
   } catch (error) {
     console.log("❌ Fetch student profile error:", error.message);
@@ -66,8 +68,11 @@ router.get("/students/:id/profile", authMiddleware, async (req, res) => {
   }
 });
 
-// POST /api/users/students/:id/notes — counselor adds a private note to a
-// student's profile, to track what was discussed/observed in their sessions.
+// POST /api/users/students/:id/notes — counselor adds a structured
+// post-session note to a student's profile: identified concerns, what was
+// discussed/observed, interventions provided, the recommended next action
+// and follow-up date, and the resulting case status.
+const CASE_STATUSES = ['ACTIVE', 'UNDER_MONITORING', 'REFERRED', 'RESOLVED'];
 router.post("/students/:id/notes", authMiddleware, async (req, res) => {
   try {
     const text = (req.body.text || "").trim();
@@ -76,10 +81,20 @@ router.post("/students/:id/notes", authMiddleware, async (req, res) => {
     const student = await User.findOne({ _id: req.params.id, role: "student" });
     if (!student) return res.status(404).json({ success: false, message: "Student not found" });
 
+    const concerns = Array.isArray(req.body.concerns)
+      ? req.body.concerns.filter(c => typeof c === "string" && c.trim()).map(c => c.trim())
+      : [];
+    const caseStatus = CASE_STATUSES.includes(req.body.caseStatus) ? req.body.caseStatus : "ACTIVE";
+
     const note = await CounselorNote.create({
-      studentId:   student._id,
-      counselorId: req.user.id,
+      studentId:     student._id,
+      counselorId:   req.user.id,
       text,
+      concerns,
+      interventions: (req.body.interventions || "").trim(),
+      nextAction:    (req.body.nextAction || "").trim(),
+      followUpDate:  req.body.followUpDate || null,
+      caseStatus,
     });
     await note.populate("counselorId", "name");
 
