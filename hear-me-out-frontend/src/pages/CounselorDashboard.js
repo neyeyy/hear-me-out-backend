@@ -175,6 +175,7 @@ export default function CounselorDashboard() {
   const [showApptHistory,   setShowApptHistory]   = useState(false);
   const [showAssessHistory, setShowAssessHistory] = useState(false);
   const [showMoodHistory,   setShowMoodHistory]   = useState(false);
+  const [showNotesHistory,  setShowNotesHistory]  = useState(false);
   // schedule tab
   const [weekOffset,     setWeekOffset]   = useState(0);
   const [ovWeekOffset,   setOvWeekOffset] = useState(0);
@@ -543,6 +544,7 @@ export default function CounselorDashboard() {
     setShowApptHistory(false);
     setShowAssessHistory(false);
     setShowMoodHistory(false);
+    setShowNotesHistory(false);
     try {
       const res = await API.get(`/users/students/${student._id}/profile`);
       setProfileData(res.data);
@@ -576,15 +578,6 @@ export default function CounselorDashboard() {
     }
   };
 
-  const deleteStudentNote = async (noteId) => {
-    if (!profileStudent) return;
-    try {
-      await API.delete(`/users/students/${profileStudent._id}/notes/${noteId}`);
-      setProfileData(prev => ({ ...prev, notes: (prev?.notes || []).filter(n => n._id !== noteId) }));
-    } catch (e) {
-      console.log(e);
-    }
-  };
 
   const selectConversation = (conv) => {
     chatNotifSeenRef.current[conv.roomId] = 0;
@@ -2308,7 +2301,6 @@ export default function CounselorDashboard() {
         const assessments = profileData?.assessments || [];
         const moods        = profileData?.moods || [];
         const notes         = profileData?.notes || [];
-        const currentCounselorId = localStorage.getItem("userId");
         const fmtDate = (d) => new Date(d).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 
         const scorePoints = [...assessments].reverse().map(a => ({
@@ -2357,7 +2349,14 @@ export default function CounselorDashboard() {
                   </div>
 
                   {/* Counselor notes — private commentary to track sessions */}
-                  <div style={s.spSectionTitle}>Counselor Notes ({notes.length})</div>
+                  <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:"10px" }}>
+                    <div style={{ ...s.spSectionTitle, marginBottom:0 }}>Counselor Notes ({notes.length})</div>
+                    {notes.length > 0 && (
+                      <button onClick={() => setShowNotesHistory(v => !v)} style={s.spToggleBtn}>
+                        {showNotesHistory ? "Hide history ▲" : "Show history ▼"}
+                      </button>
+                    )}
+                  </div>
                   <div style={{ display:"flex", gap:"8px", marginBottom:"14px", alignItems:"flex-start" }}>
                     <textarea
                       value={noteText}
@@ -2376,6 +2375,10 @@ export default function CounselorDashboard() {
                   </div>
                   {notes.length === 0 ? (
                     <p style={s.spEmptyText}>No notes yet — add one to start tracking this student's sessions.</p>
+                  ) : !showNotesHistory ? (
+                    <p style={{ ...s.spEmptyText, marginBottom:"20px" }}>
+                      {notes.length} past {notes.length === 1 ? "entry" : "entries"} hidden — click "Show history" to view.
+                    </p>
                   ) : (
                     <div style={{ marginBottom:"20px" }}>
                       {notes.map(n => (
@@ -2386,12 +2389,6 @@ export default function CounselorDashboard() {
                               {n.counselorId?.name || "Counselor"} · {fmtDate(n.createdAt)}
                             </div>
                           </div>
-                          {String(n.counselorId?._id || n.counselorId) === String(currentCounselorId) && (
-                            <button
-                              onClick={() => deleteStudentNote(n._id)}
-                              style={{ background:"none", border:"none", color:"#F87171", cursor:"pointer", fontSize:"13px", flexShrink:0, padding:"2px 4px" }}
-                            >✕</button>
-                          )}
                         </div>
                       ))}
                     </div>
