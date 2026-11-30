@@ -3,6 +3,8 @@ const router = express.Router();
 
 const User = require("../models/User");
 const Assessment = require("../models/Assessment");
+const Mood = require("../models/Mood");
+const CounselorNote = require("../models/CounselorNote");
 const authMiddleware = require("../middleware/authMiddleware");
 
 router.get("/students", authMiddleware, async (req, res) => {
@@ -35,6 +37,73 @@ router.get("/students", authMiddleware, async (req, res) => {
   } catch (error) {
     console.log("❌ Fetch students error:", error.message);
     res.status(500).json({ message: "Server error" });
+  }
+});
+
+// GET /api/users/students/:id/profile — powers the counselor's Student Profile
+// view: the student's basic info plus their full assessment, mood, and
+// counselor-note history. (Appointment history is already loaded dashboard-wide
+// via /appointments and filtered client-side, so it isn't duplicated here.)
+router.get("/students/:id/profile", authMiddleware, async (req, res) => {
+  try {
+    const student = await User.findOne(
+      { _id: req.params.id, role: "student" },
+      "name email yearLevel createdAt"
+    );
+    if (!student) return res.status(404).json({ message: "Student not found" });
+
+    const [assessments, moods, notes] = await Promise.all([
+      Assessment.find({ studentId: student._id }).sort({ createdAt: -1 }),
+      Mood.find({ studentId: student._id }).sort({ createdAt: -1 }),
+      CounselorNote.find({ studentId: student._id }).sort({ createdAt: -1 }).populate("counselorId", "name"),
+    ]);
+
+    res.json({ student, assessments, moods, notes });
+
+  } catch (error) {
+    console.log("❌ Fetch student profile error:", error.message);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// POST /api/users/students/:id/notes — counselor adds a private note to a
+// student's profile, to track what was discussed/observed in their sessions.
+router.post("/students/:id/notes", authMiddleware, async (req, res) => {
+  try {
+    const text = (req.body.text || "").trim();
+    if (!text) return res.json({ success: false, message: "Note text is required" });
+
+    const student = await User.findOne({ _id: req.params.id, role: "student" });
+    if (!student) return res.status(404).json({ success: false, message: "Student not found" });
+
+    const note = await CounselorNote.create({
+      studentId:   student._id,
+      counselorId: req.user.id,
+      text,
+    });
+    await note.populate("counselorId", "name");
+
+    res.json({ success: true, note });
+
+  } catch (error) {
+    console.log("❌ Create counselor note error:", error.message);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+// DELETE /api/users/students/:id/notes/:noteId — counselor removes their own note.
+router.delete("/students/:id/notes/:noteId", authMiddleware, async (req, res) => {
+  try {
+    await CounselorNote.deleteOne({
+      _id: req.params.noteId,
+      studentId: req.params.id,
+      counselorId: req.user.id,
+    });
+    res.json({ success: true });
+
+  } catch (error) {
+    console.log("❌ Delete counselor note error:", error.message);
+    res.status(500).json({ success: false, message: "Server error" });
   }
 });
 
