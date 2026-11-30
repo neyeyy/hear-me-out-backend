@@ -2452,16 +2452,16 @@ export default function CounselorDashboard() {
                       value={noteText}
                       onChange={e => setNoteText(e.target.value)}
                       placeholder="Post-session notes — what was discussed/observed…"
-                      rows={2}
-                      style={s.spNoteInput}
+                      rows={3}
+                      style={{ ...s.spNoteInput, display:"block", width:"100%" }}
                     />
 
                     <textarea
                       value={noteInterventions}
                       onChange={e => setNoteInterventions(e.target.value)}
                       placeholder="Interventions provided…"
-                      rows={2}
-                      style={{ ...s.spNoteInput, marginTop:"8px" }}
+                      rows={3}
+                      style={{ ...s.spNoteInput, display:"block", width:"100%", marginTop:"10px" }}
                     />
 
                     <div style={{ display:"flex", gap:"8px", marginTop:"8px", flexWrap:"wrap" }}>
@@ -2491,7 +2491,7 @@ export default function CounselorDashboard() {
                     <button
                       onClick={submitStudentNote}
                       disabled={!noteText.trim() || noteSubmitting}
-                      style={{ ...s.modalSaveBtn, marginTop:"10px", opacity: (!noteText.trim() || noteSubmitting) ? 0.5 : 1 }}
+                      style={{ ...s.spAddNoteBtn, opacity: (!noteText.trim() || noteSubmitting) ? 0.5 : 1 }}
                     >
                       {noteSubmitting ? "Saving…" : "Add note"}
                     </button>
@@ -3260,7 +3260,7 @@ const s = {
   /* ── Student profile panel ── */
   spPanel: {
     background: "#fff", borderRadius: "20px",
-    width: "100%", maxWidth: "560px", maxHeight: "84vh",
+    width: "100%", maxWidth: "760px", maxHeight: "92vh",
     boxShadow: "0 24px 60px rgba(0,0,0,0.18)",
     display: "flex", flexDirection: "column",
     overflow: "hidden",
@@ -3303,6 +3303,15 @@ const s = {
     border: "none", borderRadius: "99px", padding: "5px 12px",
     fontSize: "11.5px", fontWeight: 700, fontFamily: "'Lato',sans-serif",
     cursor: "pointer",
+  },
+  spAddNoteBtn: {
+    display: "block", width: "100%", marginTop: "12px",
+    padding: "14px 0",
+    background: "linear-gradient(135deg,#5B6BD8,#7C6FCD)",
+    color: "#fff", border: "none", borderRadius: "10px",
+    fontSize: "15px", fontWeight: "700", cursor: "pointer",
+    fontFamily: "'Poppins',sans-serif",
+    boxShadow: "0 4px 14px rgba(91,107,216,0.35)",
   },
 
   /* ── Overview date filter ── */
