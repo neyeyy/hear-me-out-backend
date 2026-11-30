@@ -172,6 +172,9 @@ export default function CounselorDashboard() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [noteText,       setNoteText]       = useState("");
   const [noteSubmitting, setNoteSubmitting] = useState(false);
+  const [showApptHistory,   setShowApptHistory]   = useState(false);
+  const [showAssessHistory, setShowAssessHistory] = useState(false);
+  const [showMoodHistory,   setShowMoodHistory]   = useState(false);
   // schedule tab
   const [weekOffset,     setWeekOffset]   = useState(0);
   const [ovWeekOffset,   setOvWeekOffset] = useState(0);
@@ -537,6 +540,9 @@ export default function CounselorDashboard() {
     setProfileStudent(student);
     setProfileData(null);
     setProfileLoading(true);
+    setShowApptHistory(false);
+    setShowAssessHistory(false);
+    setShowMoodHistory(false);
     try {
       const res = await API.get(`/users/students/${student._id}/profile`);
       setProfileData(res.data);
@@ -2392,9 +2398,20 @@ export default function CounselorDashboard() {
                   )}
 
                   {/* Appointment history */}
-                  <div style={s.spSectionTitle}>Appointment History ({studentAppts.length})</div>
+                  <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:"10px" }}>
+                    <div style={{ ...s.spSectionTitle, marginBottom:0 }}>Appointment History ({studentAppts.length})</div>
+                    {studentAppts.length > 0 && (
+                      <button onClick={() => setShowApptHistory(v => !v)} style={s.spToggleBtn}>
+                        {showApptHistory ? "Hide history ▲" : "Show history ▼"}
+                      </button>
+                    )}
+                  </div>
                   {studentAppts.length === 0 ? (
                     <p style={s.spEmptyText}>No appointments yet.</p>
+                  ) : !showApptHistory ? (
+                    <p style={{ ...s.spEmptyText, marginBottom:"20px" }}>
+                      {studentAppts.length} past {studentAppts.length === 1 ? "entry" : "entries"} hidden — click "Show history" to view.
+                    </p>
                   ) : (
                     <div style={{ marginBottom:"20px" }}>
                       {studentAppts.map(a => (
@@ -2420,13 +2437,24 @@ export default function CounselorDashboard() {
                   )}
 
                   {/* Assessment history */}
-                  <div style={s.spSectionTitle}>Assessment History ({assessments.length})</div>
+                  <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:"10px" }}>
+                    <div style={{ ...s.spSectionTitle, marginBottom:0 }}>Assessment History ({assessments.length})</div>
+                    {assessments.length > 0 && (
+                      <button onClick={() => setShowAssessHistory(v => !v)} style={s.spToggleBtn}>
+                        {showAssessHistory ? "Hide history ▲" : "Show history ▼"}
+                      </button>
+                    )}
+                  </div>
                   {assessments.length === 0 ? (
                     <p style={s.spEmptyText}>No assessments taken yet.</p>
                   ) : (
                     <div style={{ marginBottom:"20px" }}>
                       {scorePoints.length >= 2 && <TrendChart points={scorePoints} color="#5B6BD8" />}
-                      {assessments.map(a => (
+                      {!showAssessHistory ? (
+                        <p style={s.spEmptyText}>
+                          {assessments.length} past {assessments.length === 1 ? "entry" : "entries"} hidden — click "Show history" to view.
+                        </p>
+                      ) : assessments.map(a => (
                         <div key={a._id} style={s.spRow}>
                           <div>
                             <div style={{ fontSize:"13px", fontWeight:700, color:"#2D3047" }}>{fmtDate(a.createdAt)}</div>
@@ -2443,13 +2471,24 @@ export default function CounselorDashboard() {
                   )}
 
                   {/* Mood history */}
-                  <div style={s.spSectionTitle}>Mood Entries ({moods.length})</div>
+                  <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:"10px" }}>
+                    <div style={{ ...s.spSectionTitle, marginBottom:0 }}>Mood Entries ({moods.length})</div>
+                    {moods.length > 0 && (
+                      <button onClick={() => setShowMoodHistory(v => !v)} style={s.spToggleBtn}>
+                        {showMoodHistory ? "Hide history ▲" : "Show history ▼"}
+                      </button>
+                    )}
+                  </div>
                   {moods.length === 0 ? (
                     <p style={s.spEmptyText}>No mood entries yet.</p>
                   ) : (
                     <div>
                       {moodPoints.length >= 2 && <TrendChart points={moodPoints} color="#38C9B8" pointLabels />}
-                      {moods.map(m => (
+                      {!showMoodHistory ? (
+                        <p style={s.spEmptyText}>
+                          {moods.length} past {moods.length === 1 ? "entry" : "entries"} hidden — click "Show history" to view.
+                        </p>
+                      ) : moods.map(m => (
                         <div key={m._id} style={{ ...s.spRow, alignItems:"flex-start" }}>
                           <div>
                             <div style={{ fontSize:"13px", fontWeight:700, color:"#2D3047" }}>
@@ -3111,6 +3150,11 @@ const s = {
   spRow: {
     display: "flex", alignItems: "center", justifyContent: "space-between",
     gap: "12px", padding: "10px 0", borderBottom: "1px solid #F7F8FC",
+  },
+  spToggleBtn: {
+    background: "none", border: "none", color: "#5B6BD8",
+    fontWeight: 700, fontSize: "11px", cursor: "pointer",
+    fontFamily: "'Poppins',sans-serif", padding: 0,
   },
   spNoteInput: {
     flex: 1, padding: "8px 10px",
