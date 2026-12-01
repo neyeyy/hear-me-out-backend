@@ -98,11 +98,17 @@ function startOfYear(d)  { return new Date(d.getFullYear(), 0, 1); }
 
 router.get("/comparison", authMiddleware, async (req, res) => {
   try {
-    const period = ["week", "month", "year"].includes(req.query.period) ? req.query.period : "month";
+    const period = ["all", "week", "month", "year"].includes(req.query.period) ? req.query.period : "month";
     const now = new Date();
 
     let currentFrom, previousFrom, previousTo;
-    if (period === "week") {
+    if (period === "all") {
+      // No prior stretch to compare an all-time total against — "previous"
+      // is left as an empty window so every delta reads as a flat total.
+      currentFrom  = new Date(0);
+      previousFrom = new Date(0);
+      previousTo   = new Date(0);
+    } else if (period === "week") {
       currentFrom = startOfWeek(now);
       previousTo  = currentFrom;
       previousFrom = new Date(currentFrom); previousFrom.setDate(previousFrom.getDate() - 7);
