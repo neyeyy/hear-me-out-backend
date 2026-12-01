@@ -2202,24 +2202,6 @@ export default function CounselorDashboard() {
                   });
                   return <BarChart points={yearBars} />;
                 })()}
-                <div style={{ display:"flex", gap:"12px", flexWrap:"wrap" }}>
-                  {["Grade 11","Grade 12","1st Year","2nd Year","3rd Year","4th Year"].map(yr => {
-                    const entry = (analytics.yearLevelBreakdown || []).find(e => e._id === yr);
-                    const count = entry?.count || 0;
-                    const totalYr = (analytics.yearLevelBreakdown || []).reduce((s,e) => s + e.count, 0);
-                    const pct = totalYr > 0 ? Math.round(count / totalYr * 100) : 0;
-                    return (
-                      <div key={yr} style={{ flex:"1 1 100px", background:"#F8F9FF", borderRadius:"14px", padding:"16px", textAlign:"center", border:"1.5px solid #E8EAF6" }}>
-                        <div style={{ fontSize:"24px", fontWeight:"800", color:"#5B6BD8", fontFamily:"'Poppins',sans-serif" }}>{count}</div>
-                        <div style={{ fontSize:"13px", fontWeight:"700", color:"#2D3047", fontFamily:"'Poppins',sans-serif", marginTop:"4px" }}>{yr}</div>
-                        <div style={{ fontSize:"11px", color:"#A8AECB", fontFamily:"'Lato',sans-serif", marginTop:"2px" }}>{pct}%</div>
-                        <div style={{ marginTop:"8px", height:"4px", background:"#E8EAF6", borderRadius:"9px" }}>
-                          <div style={{ height:"100%", width:`${pct}%`, background:"linear-gradient(90deg,#38C9B8,#5B6BD8)", borderRadius:"9px" }} />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
 
                 <div style={{ display:"flex", alignItems:"center", gap:"8px", margin:"22px 0 16px" }}>
                   <span style={{ ...s.dot, background:"#F87171" }} />
