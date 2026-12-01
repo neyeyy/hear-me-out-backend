@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, useCallback, useLayoutEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { io } from "socket.io-client";
 import API from "../services/api";
@@ -57,6 +57,23 @@ const CLINICAL_COLOR = {
    and a hover crosshair + caption for the exact value per entry. */
 function TrendChart({ points, color, pointLabels = false, yLabel, showAverage = true, fullWidth = false }) {
   const [hoverIdx, setHoverIdx] = useState(null);
+  const containerRef = useRef(null);
+  const [measuredWidth, setMeasuredWidth] = useState(null);
+
+  // Measure the container instead of CSS-scaling the SVG (preserveAspectRatio
+  // "none" stretches x and y by different factors, which visibly distorts
+  // the point labels). With the real pixel width fed into the same layout
+  // math used below, the chart renders at a true 1:1 scale — no distortion.
+  useLayoutEffect(() => {
+    if (!fullWidth || !containerRef.current) return;
+    const el = containerRef.current;
+    const update = () => setMeasuredWidth(el.clientWidth);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fullWidth]);
+
   points = (points || []).filter(p => Number.isFinite(p.y));
   if (points.length < 1) return null;
 
@@ -68,7 +85,8 @@ function TrendChart({ points, color, pointLabels = false, yLabel, showAverage = 
   const wordLabels = pointLabels && points.some(p => (p.emoji || "").length > 2);
   const height = pointLabels ? (wordLabels ? 170 : 150) : 130;
   const padX = wordLabels ? 64 : 16, padT = pointLabels ? 28 : 18, padB = 18;
-  const width = Math.max(wordLabels ? 420 : 280, points.length * (wordLabels ? 150 : 56));
+  const naturalWidth = Math.max(wordLabels ? 420 : 280, points.length * (wordLabels ? 150 : 56));
+  const width = fullWidth && measuredWidth ? Math.max(naturalWidth, measuredWidth) : naturalWidth;
   const innerW = width - padX * 2;
   const innerH = height - padT - padB;
 
@@ -95,11 +113,10 @@ function TrendChart({ points, color, pointLabels = false, yLabel, showAverage = 
   };
 
   return (
-    <div style={{ marginBottom: "10px" }}>
+    <div style={{ marginBottom: "10px" }} ref={fullWidth ? containerRef : undefined}>
       <div style={fullWidth ? undefined : { overflowX: "auto" }}>
         <svg
-          width={fullWidth ? "100%" : width} height={height} viewBox={`0 0 ${width} ${height}`}
-          preserveAspectRatio={fullWidth ? "none" : undefined}
+          width={width} height={height} viewBox={`0 0 ${width} ${height}`}
           onMouseMove={handleMove}
           onMouseLeave={() => setHoverIdx(null)}
           style={{ display: "block", cursor: "crosshair" }}
@@ -2094,6 +2111,16 @@ export default function CounselorDashboard() {
                   </div>
                   <span style={s.cardSub}>Enrollment distribution</span>
                 </div>
+                {(() => {
+                  const YEARS = ["Grade 11","Grade 12","1st Year","2nd Year","3rd Year","4th Year"];
+                  const totalYr = (analytics.yearLevelBreakdown || []).reduce((s,e) => s + e.count, 0);
+                  const yearPoints = YEARS.map(yr => {
+                    const count = (analytics.yearLevelBreakdown || []).find(e => e._id === yr)?.count || 0;
+                    const pct = totalYr > 0 ? Math.round(count / totalYr * 100) : 0;
+                    return { y: count, color: "#5B6BD8", emoji: yr, label: `${yr}: ${count} student${count !== 1 ? "s" : ""} (${pct}%)` };
+                  });
+                  return <TrendChart points={yearPoints} color="#D7DAE8" pointLabels showAverage={false} fullWidth />;
+                })()}
                 <div style={{ display:"flex", gap:"12px", flexWrap:"wrap" }}>
                   {["Grade 11","Grade 12","1st Year","2nd Year","3rd Year","4th Year"].map(yr => {
                     const entry = (analytics.yearLevelBreakdown || []).find(e => e._id === yr);
