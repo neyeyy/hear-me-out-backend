@@ -12,21 +12,23 @@ router.get("/students", authMiddleware, async (req, res) => {
     // 1. GET ALL STUDENTS
     const students = await User.find({ role: "student" }, "name email yearLevel createdAt");
 
-    // 2. ATTACH LATEST ASSESSMENT SEVERITY
+    // 2. ATTACH LATEST ASSESSMENT SEVERITY AND CASE STATUS
     const studentsWithSeverity = await Promise.all(
       students.map(async (student) => {
-        const latestAssessment = await Assessment.findOne({
-          studentId: student._id
-        }).sort({ createdAt: -1 });
+        const [latestAssessment, latestNote] = await Promise.all([
+          Assessment.findOne({ studentId: student._id }).sort({ createdAt: -1 }),
+          CounselorNote.findOne({ studentId: student._id }).sort({ createdAt: -1 }),
+        ]);
 
         return {
-          _id:       student._id,
-          name:      student.name,
-          email:     student.email,
-          yearLevel: student.yearLevel || null,
-          createdAt: student.createdAt,
-          severity:  latestAssessment ? latestAssessment.severity : "LOW",
-          score:     latestAssessment ? latestAssessment.score    : 0,
+          _id:        student._id,
+          name:       student.name,
+          email:      student.email,
+          yearLevel:  student.yearLevel || null,
+          createdAt:  student.createdAt,
+          severity:   latestAssessment ? latestAssessment.severity : "LOW",
+          score:      latestAssessment ? latestAssessment.score    : 0,
+          caseStatus: latestNote ? latestNote.caseStatus : "ACTIVE",
         };
       })
     );
