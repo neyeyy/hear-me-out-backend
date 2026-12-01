@@ -58,8 +58,9 @@ const CLINICAL_COLOR = {
 function TrendChart({ points, color, pointLabels = false, yLabel, showAverage = true }) {
   const [hoverIdx, setHoverIdx] = useState(null);
   points = (points || []).filter(p => Number.isFinite(p.y));
-  if (points.length < 2) return null;
+  if (points.length < 1) return null;
 
+  const singlePoint = points.length === 1;
   const height = pointLabels ? 150 : 130;
   const padX = 16, padT = pointLabels ? 28 : 18, padB = 18;
   const width = Math.max(280, points.length * 56);
@@ -67,10 +68,13 @@ function TrendChart({ points, color, pointLabels = false, yLabel, showAverage = 
   const innerH = height - padT - padB;
 
   const ys    = points.map(p => p.y);
-  const yMin  = Math.min(...ys);
-  const yMax  = Math.max(...ys);
+  // A lone point has no range to plot against — give it artificial headroom
+  // so it sits centered instead of pinned to an edge.
+  const yMin  = singlePoint ? ys[0] - 1 : Math.min(...ys);
+  const yMax  = singlePoint ? ys[0] + 1 : Math.max(...ys);
   const span  = (yMax - yMin) || 1;
   const avg   = ys.reduce((a, b) => a + b, 0) / ys.length;
+  const showAvgLine = showAverage && !singlePoint;
 
   const xFor = (i) => padX + (points.length === 1 ? innerW / 2 : (i / (points.length - 1)) * innerW);
   const yFor = (v) => padT + innerH - ((v - yMin) / span) * innerH;
@@ -99,14 +103,14 @@ function TrendChart({ points, color, pointLabels = false, yLabel, showAverage = 
           ))}
 
           {/* Average reference line, direct-labeled at its end (no legend needed for one series) */}
-          {showAverage && (
+          {showAvgLine && (
             <>
               <line x1={padX} x2={width - padX} y1={avgY} y2={avgY} stroke="#C7CBDC" strokeWidth="1.5" strokeDasharray="4 4" />
               <text x={width - padX} y={avgY - 6} textAnchor="end" fontSize="10" fontWeight="700" fill="#A8AECB" fontFamily="'Poppins',sans-serif">Average</text>
             </>
           )}
 
-          {!pointLabels && (
+          {!pointLabels && !singlePoint && (
             <>
               <text x={padX} y={padT + 2} fontSize="9" fill="#A8AECB" fontFamily="'Poppins',sans-serif">{yLabel ? yLabel(yMax) : Math.round(yMax)}</text>
               <text x={padX} y={padT + innerH} fontSize="9" fill="#A8AECB" fontFamily="'Poppins',sans-serif">{yLabel ? yLabel(yMin) : Math.round(yMin)}</text>
@@ -2776,13 +2780,13 @@ export default function CounselorDashboard() {
                         ))}
                       </div>
 
-                      {phq9Points.length >= 2 && (
+                      {phq9Points.length >= 1 && (
                         <>
                           <div style={{ fontSize:"11px", fontWeight:700, color:"#5B6BD8", marginBottom:"4px" }}>PHQ-9 (Depression)</div>
                           <TrendChart points={phq9Points} color="#5B6BD8" />
                         </>
                       )}
-                      {gad7Points.length >= 2 && (
+                      {gad7Points.length >= 1 && (
                         <>
                           <div style={{ fontSize:"11px", fontWeight:700, color:"#7C6FCD", marginBottom:"4px" }}>GAD-7 (Anxiety)</div>
                           <TrendChart points={gad7Points} color="#7C6FCD" />
@@ -2875,7 +2879,7 @@ export default function CounselorDashboard() {
                     <p style={s.spEmptyText}>No mood entries yet.</p>
                   ) : (
                     <div>
-                      {moodPoints.length >= 2 && <TrendChart points={moodPoints} color="#38C9B8" pointLabels />}
+                      {moodPoints.length >= 1 && <TrendChart points={moodPoints} color="#38C9B8" pointLabels />}
                       {!showMoodHistory ? (
                         <p style={s.spEmptyText}>
                           {moods.length} past {moods.length === 1 ? "entry" : "entries"} hidden — click "Show history" to view.
