@@ -55,16 +55,17 @@ const CLINICAL_COLOR = {
    "Average" reference line with a direct end label (same pattern as
    the two-line "Users / Average" reference the dashboard mimics),
    and a hover crosshair + caption for the exact value per entry. */
-function TrendChart({ points, color, pointLabels = false, yLabel, showAverage = true }) {
+function TrendChart({ points, color, pointLabels = false, yLabel, showAverage = true, fullWidth = false }) {
   const [hoverIdx, setHoverIdx] = useState(null);
   points = (points || []).filter(p => Number.isFinite(p.y));
   if (points.length < 1) return null;
 
   const singlePoint = points.length === 1;
-  // Word labels ("High Risk") are much wider than a single emoji, so they
-  // need more room per point and a wider side margin or the first/last
-  // label clips off the edge of the SVG.
-  const wordLabels = pointLabels && points.some(p => (p.emoji || "").includes(" "));
+  // Word labels ("High Risk", "STRESSED") are much wider than a single
+  // emoji character, so they need more room per point and a wider side
+  // margin or the label clips off the edge of the SVG. A real emoji is at
+  // most 2 UTF-16 units, so anything longer than that is a word label.
+  const wordLabels = pointLabels && points.some(p => (p.emoji || "").length > 2);
   const height = pointLabels ? (wordLabels ? 170 : 150) : 130;
   const padX = wordLabels ? 64 : 16, padT = pointLabels ? 28 : 18, padB = 18;
   const width = Math.max(wordLabels ? 420 : 280, points.length * (wordLabels ? 150 : 56));
@@ -95,9 +96,10 @@ function TrendChart({ points, color, pointLabels = false, yLabel, showAverage = 
 
   return (
     <div style={{ marginBottom: "10px" }}>
-      <div style={{ overflowX: "auto" }}>
+      <div style={fullWidth ? undefined : { overflowX: "auto" }}>
         <svg
-          width={width} height={height} viewBox={`0 0 ${width} ${height}`}
+          width={fullWidth ? "100%" : width} height={height} viewBox={`0 0 ${width} ${height}`}
+          preserveAspectRatio={fullWidth ? "none" : undefined}
           onMouseMove={handleMove}
           onMouseLeave={() => setHoverIdx(null)}
           style={{ display: "block", cursor: "crosshair" }}
@@ -1983,7 +1985,7 @@ export default function CounselorDashboard() {
                   }));
                   return (
                     <>
-                      <TrendChart points={riskPoints} color="#D7DAE8" pointLabels showAverage={false} />
+                      <TrendChart points={riskPoints} color="#D7DAE8" pointLabels showAverage={false} fullWidth />
                       <div style={s.riskBars}>
                         {riskRows.map(r => (
                           <div key={r.label} style={s.riskLegendRow}>
@@ -2048,6 +2050,20 @@ export default function CounselorDashboard() {
                   <p style={s.emptyText}>No mood data recorded yet</p>
                 </div>
               ) : (
+                <>
+                  {(() => {
+                    const moodPoints = (analytics?.moods || [])
+                      .sort((a, b) => b.count - a.count)
+                      .map(m => {
+                        const meta = MOOD_META[m._id] || { emoji: "❓", color: "#ccc" };
+                        const pct = Math.round(m.count / totalMoods * 100);
+                        return {
+                          y: m.count, color: meta.color, emoji: m._id,
+                          label: `${m._id}: ${m.count} entr${m.count !== 1 ? "ies" : "y"} (${pct}%)`,
+                        };
+                      });
+                    return <TrendChart points={moodPoints} color="#D7DAE8" pointLabels showAverage={false} fullWidth />;
+                  })()}
                 <div style={s.moodFullGrid}>
                   {(analytics?.moods || []).sort((a,b) => b.count - a.count).map(m => {
                     const meta = MOOD_META[m._id] || { emoji:"❓", color:"#ccc" };
@@ -2065,6 +2081,7 @@ export default function CounselorDashboard() {
                     );
                   })}
                 </div>
+                </>
               )}
             </div>
 
