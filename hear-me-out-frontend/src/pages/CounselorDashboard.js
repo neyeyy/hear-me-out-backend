@@ -3860,7 +3860,10 @@ const s = {
     padding: "14px 16px", background: "#fff",
     borderRadius: "12px", border: "1px solid #EEF0FD",
     display: "flex", flexDirection: "column", gap: "4px",
-    flex: "0 1 140px", minWidth: "130px",
+    // flex-grow so the row's tiles share any leftover width evenly instead
+    // of leaving a blank gap after the last one, capped so a short row
+    // (e.g. only 2-3 tiles) doesn't stretch any single tile too wide.
+    flex: "1 1 140px", minWidth: "130px", maxWidth: "220px",
   },
   cmpTileValue: {
     fontSize: "28px", fontWeight: "800", fontFamily: "'Poppins',sans-serif", lineHeight: 1,
