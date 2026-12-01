@@ -2102,14 +2102,14 @@ export default function CounselorDashboard() {
               )}
             </div>
 
-            {/* Year Level Breakdown */}
+            {/* Students by Year Level — enrollment + stress distribution, joined into one card */}
             <div style={s.card}>
                 <div style={s.cardHeader}>
                   <div style={s.cardTitleRow}>
                     <span style={{ ...s.dot, background:"#38C9B8" }} />
                     <h2 style={s.cardTitle}>Students by Year Level</h2>
                   </div>
-                  <span style={s.cardSub}>Enrollment distribution</span>
+                  <span style={s.cardSub}>Enrollment & stress distribution</span>
                 </div>
                 {(() => {
                   const YEARS = ["Grade 11","Grade 12","1st Year","2nd Year","3rd Year","4th Year"];
@@ -2139,18 +2139,13 @@ export default function CounselorDashboard() {
                     );
                   })}
                 </div>
-              </div>
 
-            {/* Stress Levels by Year */}
-            <div style={s.card}>
-              <div style={s.cardHeader}>
-                <div style={s.cardTitleRow}>
+                <div style={{ display:"flex", alignItems:"center", gap:"8px", margin:"22px 0 16px" }}>
                   <span style={{ ...s.dot, background:"#F87171" }} />
-                  <h2 style={s.cardTitle}>Stress Levels by Year</h2>
+                  <h3 style={{ fontSize:"14px", fontWeight:"700", color:"#2D3047", fontFamily:"'Poppins',sans-serif", margin:0 }}>Stress Levels by Year</h3>
+                  <span style={{ fontSize:"11px", color:"#A8AECB", fontFamily:"'Lato',sans-serif" }}>· Severity distribution per year level</span>
                 </div>
-                <span style={s.cardSub}>Severity distribution per year level</span>
-              </div>
-              {(() => {
+                {(() => {
                 const YEARS = ["Grade 11","Grade 12","1st Year","2nd Year","3rd Year","4th Year"];
                 const rows = YEARS.map(yr => {
                   const find = (sev) => (analytics?.severityByYear || [])
