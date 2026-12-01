@@ -61,9 +61,13 @@ function TrendChart({ points, color, pointLabels = false, yLabel, showAverage = 
   if (points.length < 1) return null;
 
   const singlePoint = points.length === 1;
-  const height = pointLabels ? 150 : 130;
-  const padX = 16, padT = pointLabels ? 28 : 18, padB = 18;
-  const width = Math.max(280, points.length * 56);
+  // Word labels ("High Risk") are much wider than a single emoji, so they
+  // need more room per point and a wider side margin or the first/last
+  // label clips off the edge of the SVG.
+  const wordLabels = pointLabels && points.some(p => (p.emoji || "").includes(" "));
+  const height = pointLabels ? (wordLabels ? 170 : 150) : 130;
+  const padX = wordLabels ? 64 : 16, padT = pointLabels ? 28 : 18, padB = 18;
+  const width = Math.max(wordLabels ? 420 : 280, points.length * (wordLabels ? 150 : 56));
   const innerW = width - padX * 2;
   const innerH = height - padT - padB;
 
