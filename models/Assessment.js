@@ -17,6 +17,10 @@ const assessmentSchema = new mongoose.Schema({
   phq9Answers:  { type: [Number], required: true },
   phq9Score:    { type: Number, required: true },
   phq9Severity: { type: String, enum: CLINICAL_SEVERITY_LEVELS, required: true },
+  // Item 9 screens for thoughts of self-harm — any non-zero answer is
+  // flagged separately so counselors can review it as a safety concern,
+  // independent of the overall severity band.
+  phq9Item9Flag: { type: Boolean, default: false },
 
   // GAD-7 (anxiety) — 7 items, each 0-3, total range 0-21.
   gad7Answers:  { type: [Number], required: true },

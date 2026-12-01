@@ -29,6 +29,7 @@ router.get("/students", authMiddleware, async (req, res) => {
           severity:   latestAssessment ? latestAssessment.severity : "LOW",
           score:      latestAssessment ? latestAssessment.score    : 0,
           caseStatus: latestNote ? latestNote.caseStatus : "ACTIVE",
+          safetyFlag: latestAssessment ? !!latestAssessment.phq9Item9Flag : false,
         };
       })
     );
@@ -50,7 +51,7 @@ router.get("/students/:id/profile", authMiddleware, async (req, res) => {
   try {
     const student = await User.findOne(
       { _id: req.params.id, role: "student" },
-      "name email yearLevel createdAt"
+      "name email yearLevel createdAt followUpRequested followUpRequestedAt"
     );
     if (!student) return res.status(404).json({ message: "Student not found" });
 
@@ -104,6 +105,53 @@ router.post("/students/:id/notes", authMiddleware, async (req, res) => {
 
   } catch (error) {
     console.log("❌ Create counselor note error:", error.message);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+// POST /api/users/students/:id/request-followup — counselor requests an
+// out-of-cycle reassessment; the student is prompted to retake the
+// PHQ-9/GAD-7 on next login (same mechanism as the automatic 30-day due
+// date), independent of continuing to monitor via notes/mood in the meantime.
+router.post("/students/:id/request-followup", authMiddleware, async (req, res) => {
+  try {
+    const student = await User.findOneAndUpdate(
+      { _id: req.params.id, role: "student" },
+      { followUpRequested: true, followUpRequestedAt: new Date() },
+      { new: true, fields: "followUpRequested followUpRequestedAt" }
+    );
+    if (!student) return res.status(404).json({ success: false, message: "Student not found" });
+
+    res.json({ success: true, followUpRequested: student.followUpRequested, followUpRequestedAt: student.followUpRequestedAt });
+
+  } catch (error) {
+    console.log("❌ Request follow-up error:", error.message);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+// POST /api/users/students/:id/resolve-case — counselor manually resolves
+// the case based on their professional evaluation. Recorded as a counselor
+// note (case status RESOLVED) so it stays visible in the case history.
+router.post("/students/:id/resolve-case", authMiddleware, async (req, res) => {
+  try {
+    const student = await User.findOne({ _id: req.params.id, role: "student" });
+    if (!student) return res.status(404).json({ success: false, message: "Student not found" });
+
+    const reason = (req.body.reason || "").trim() || "Case marked resolved by counselor.";
+
+    const note = await CounselorNote.create({
+      studentId:   student._id,
+      counselorId: req.user.id,
+      text:        reason,
+      caseStatus:  "RESOLVED",
+    });
+    await note.populate("counselorId", "name");
+
+    res.json({ success: true, note });
+
+  } catch (error) {
+    console.log("❌ Resolve case error:", error.message);
     res.status(500).json({ success: false, message: "Server error" });
   }
 });

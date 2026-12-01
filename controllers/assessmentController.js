@@ -246,8 +246,10 @@ exports.createAssessment = async (req, res) => {
     }
 
     // PHQ-9 item 9 screens for thoughts of self-harm — any non-zero answer
-    // is escalated to HIGH regardless of the totals, per standard practice.
-    if (Number(phq9Answers[8]) > 0) severity = "HIGH";
+    // is escalated to HIGH regardless of the totals, per standard practice,
+    // and flagged separately for counselor safety review.
+    const phq9Item9Flag = Number(phq9Answers[8]) > 0;
+    if (phq9Item9Flag) severity = "HIGH";
 
     // 🔥 CREATE APPOINTMENT FIRST (IMPORTANT FIX)
     let appointment = null;
@@ -296,8 +298,12 @@ exports.createAssessment = async (req, res) => {
       gad7Answers,
       gad7Score,
       gad7Severity,
+      phq9Item9Flag,
       appointmentId: appointment ? appointment._id : null
     });
+
+    // A fresh assessment fulfills any pending counselor-requested follow-up.
+    await User.updateOne({ _id: studentId }, { followUpRequested: false });
 
     res.json({
       success: true,
@@ -327,12 +333,16 @@ exports.checkAssessment = async (req, res) => {
   try {
     const { studentId } = req.params;
 
-    const latest = await Assessment.findOne({ studentId }).sort({ createdAt: -1 });
+    const [latest, student] = await Promise.all([
+      Assessment.findOne({ studentId }).sort({ createdAt: -1 }),
+      User.findById(studentId, "followUpRequested"),
+    ]);
 
     const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
-    const dueForReassessment = latest
+    const autoDue = latest
       ? (Date.now() - new Date(latest.createdAt).getTime()) >= THIRTY_DAYS_MS
       : false;
+    const dueForReassessment = autoDue || !!(student && student.followUpRequested);
 
     res.json({
       success: true,
