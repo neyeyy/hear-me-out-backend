@@ -1576,6 +1576,15 @@ export default function CounselorDashboard() {
                                   </div>
                                 </div>
                                 <div style={s.apptStatus}>
+                                  <div style={{ marginBottom:"4px" }}>
+                                    <span style={{
+                                      fontSize:"10px", fontWeight:700, padding:"2px 8px", borderRadius:"99px",
+                                      background: `${CASE_STATUS[student.caseStatus || "ACTIVE"].color}18`,
+                                      color: CASE_STATUS[student.caseStatus || "ACTIVE"].color,
+                                    }}>
+                                      Case: {CASE_STATUS[student.caseStatus || "ACTIVE"].label}
+                                    </span>
+                                  </div>
                                   {app ? (
                                     app.status === "DONE"
                                       ? <span style={s.stDone}>✓ Session done</span>
