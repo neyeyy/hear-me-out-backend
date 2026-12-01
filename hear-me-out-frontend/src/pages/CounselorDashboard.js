@@ -179,6 +179,84 @@ function TrendChart({ points, color, pointLabels = false, yLabel, showAverage = 
   );
 }
 
+// Vertical bar chart — bars rounded only at the top (flat at the baseline),
+// one fixed categorical color per bar, value labeled directly above each
+// bar so no legend is needed. Fills its container width exactly (measured,
+// not CSS-scaled) so it never leaves a blank gap or distorts labels.
+function BarChart({ points }) {
+  const [hoverIdx, setHoverIdx] = useState(null);
+  const containerRef = useRef(null);
+  const [measuredWidth, setMeasuredWidth] = useState(null);
+
+  useLayoutEffect(() => {
+    if (!containerRef.current) return;
+    const el = containerRef.current;
+    const update = () => setMeasuredWidth(el.clientWidth);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const data = points || [];
+  if (data.length < 1) return null;
+
+  const height = 220;
+  const padT = 34, padB = 36, padX = 8;
+  const width = Math.max(data.length * 70, measuredWidth || 0);
+  const innerW = width - padX * 2;
+  const innerH = height - padT - padB;
+  const barSlot = innerW / data.length;
+  const barW = Math.min(64, barSlot - 20);
+  const radius = Math.min(6, barW / 2);
+
+  const maxVal = Math.max(1, ...data.map(d => d.value));
+  const yFor = (v) => padT + innerH - (v / maxVal) * innerH;
+
+  const roundedTopBar = (x, w, v) => {
+    const yTop = yFor(v), yBase = padT + innerH;
+    const r = Math.min(radius, yBase - yTop);
+    if (r <= 0) return `M ${x} ${yBase} L ${x + w} ${yBase} Z`;
+    return `M ${x} ${yBase} L ${x} ${yTop + r} Q ${x} ${yTop} ${x + r} ${yTop} L ${x + w - r} ${yTop} Q ${x + w} ${yTop} ${x + w} ${yTop + r} L ${x + w} ${yBase} Z`;
+  };
+
+  return (
+    <div style={{ marginBottom: "10px" }} ref={containerRef}>
+      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ display: "block" }}>
+        {[0, 0.5, 1].map(t => (
+          <line key={t} x1={padX} x2={width - padX} y1={padT + innerH * t} y2={padT + innerH * t} stroke="#F0F2F8" strokeWidth="1" />
+        ))}
+        {data.map((d, i) => {
+          const slotX = padX + i * barSlot;
+          const x = slotX + (barSlot - barW) / 2;
+          const isHover = hoverIdx === i;
+          return (
+            <g
+              key={d.label}
+              onMouseEnter={() => setHoverIdx(i)}
+              onMouseLeave={() => setHoverIdx(null)}
+              style={{ cursor: "pointer" }}
+            >
+              <text x={x + barW / 2} y={yFor(d.value) - 10} textAnchor="middle" fontSize="13" fontWeight="800" fill={d.color} fontFamily="'Poppins',sans-serif">
+                {d.value}
+              </text>
+              <path d={roundedTopBar(x, barW, d.value)} fill={d.color} opacity={isHover ? 1 : 0.88} />
+              <text x={slotX + barSlot / 2} y={padT + innerH + 18} textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#2D3047" fontFamily="'Poppins',sans-serif">
+                {d.label}
+              </text>
+              {d.sub && (
+                <text x={slotX + barSlot / 2} y={padT + innerH + 32} textAnchor="middle" fontSize="10" fill="#A8AECB" fontFamily="'Lato',sans-serif">
+                  {d.sub}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
 const NAV = [
   { key: "overview",  icon: "📊", label: "Overview"  },
   { key: "students",  icon: "👥", label: "Students"  },
@@ -2113,13 +2191,16 @@ export default function CounselorDashboard() {
                 </div>
                 {(() => {
                   const YEARS = ["Grade 11","Grade 12","1st Year","2nd Year","3rd Year","4th Year"];
+                  // Fixed categorical order, validated for colorblind-safe
+                  // adjacent-pair separation — never cycled or reassigned.
+                  const YEAR_COLORS = ["#5B6BD8","#38C9B8","#F87171","#4DABF7","#E09B2D","#7C6FCD"];
                   const totalYr = (analytics.yearLevelBreakdown || []).reduce((s,e) => s + e.count, 0);
-                  const yearPoints = YEARS.map(yr => {
+                  const yearBars = YEARS.map((yr, i) => {
                     const count = (analytics.yearLevelBreakdown || []).find(e => e._id === yr)?.count || 0;
                     const pct = totalYr > 0 ? Math.round(count / totalYr * 100) : 0;
-                    return { y: count, color: "#5B6BD8", emoji: yr, label: `${yr}: ${count} student${count !== 1 ? "s" : ""} (${pct}%)` };
+                    return { label: yr, value: count, sub: `${pct}%`, color: YEAR_COLORS[i] };
                   });
-                  return <TrendChart points={yearPoints} color="#D7DAE8" pointLabels showAverage={false} fullWidth />;
+                  return <BarChart points={yearBars} />;
                 })()}
                 <div style={{ display:"flex", gap:"12px", flexWrap:"wrap" }}>
                   {["Grade 11","Grade 12","1st Year","2nd Year","3rd Year","4th Year"].map(yr => {
