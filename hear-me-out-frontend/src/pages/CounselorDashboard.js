@@ -3854,12 +3854,16 @@ const s = {
     fontFamily: "'Poppins',sans-serif", marginBottom: "14px",
   },
   cmpTileGrid: {
-    display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "12px",
+    // Flexbox, not CSS grid — a grid's trailing partial row stretches its
+    // one remaining tile across an unoccupied "1fr" column, leaving a stark
+    // empty block beside it. Flex tiles just keep their own width and wrap.
+    display: "flex", flexWrap: "wrap", gap: "12px",
   },
   cmpTile: {
     padding: "14px 16px", background: "#fff",
     borderRadius: "12px", border: "1px solid #EEF0FD",
     display: "flex", flexDirection: "column", gap: "4px",
+    flex: "0 1 140px", minWidth: "130px",
   },
   cmpTileValue: {
     fontSize: "28px", fontWeight: "800", fontFamily: "'Poppins',sans-serif", lineHeight: 1,
