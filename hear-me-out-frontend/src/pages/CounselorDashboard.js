@@ -1731,8 +1731,42 @@ export default function CounselorDashboard() {
         {/* ══════════ ANALYTICS TAB — aggregate data only, no actions ══════════ */}
         {tab === "analytics" && (
           <div style={{ padding: "28px 32px" }}>
+            {/* Wellness headline */}
+            <div style={{ ...s.card, background:"linear-gradient(135deg,#1E2140 0%,#2D3166 100%)", marginBottom:"20px" }}>
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:"16px" }}>
+                <div>
+                  <p style={{ fontSize:"11px", fontWeight:"700", textTransform:"uppercase", letterSpacing:"0.1em", color:"rgba(255,255,255,0.5)", margin:"0 0 6px", fontFamily:"'Poppins',sans-serif" }}>
+                    Program Wellness Report
+                  </p>
+                  <p style={{ fontSize:"28px", fontWeight:"800", color:"#fff", margin:0, fontFamily:"'Poppins',sans-serif", lineHeight:1 }}>
+                    {total > 0 ? Math.round(low / total * 100) : 0}% Low Risk
+                  </p>
+                  <p style={{ fontSize:"13px", color:"rgba(255,255,255,0.55)", margin:"6px 0 0", fontFamily:"'Lato',sans-serif" }}>
+                    {low} of {total} students in healthy range · {high > 0 ? `${high} need immediate attention` : "no urgent cases"}
+                  </p>
+                </div>
+                <div style={{ display:"flex", flexWrap:"wrap", rowGap:"14px", gap:"24px" }}>
+                  {[
+                    { label:"Students",    value: total },
+                    { label:"Sessions",    value: Object.keys(appointments).length },
+                    // Every appointment a student has ever created — not
+                    // deduped per student like Sessions is, so a student who
+                    // booked more than once over time counts each time.
+                    { label:"Appointments Booked", value: apptList.length },
+                    { label:"Mood Entries",value: totalMoods },
+                  ].map(item => (
+                    <div key={item.label} style={{ textAlign:"center" }}>
+                      <div style={{ fontSize:"26px", fontWeight:"800", color:"#fff", fontFamily:"'Poppins',sans-serif", lineHeight:1 }}>{item.value}</div>
+                      <div style={{ fontSize:"11px", color:"rgba(255,255,255,0.5)", fontWeight:"600", marginTop:"4px", fontFamily:"'Poppins',sans-serif" }}>{item.label}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
             {/* Period comparison — descriptive statistics only, no AI/ML;
-                every judgment call stays with the Guidance Office. */}
+                every judgment call stays with the Guidance Office. One
+                shared filter drives every category card below it. */}
             {(() => {
               const PERIOD_LABEL = { all: "All Time", week: "Week", month: "Month", year: "Year" };
               const fmtRange = (r) => r ? `${new Date(r.from).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})} – ${new Date(r.to).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}` : "";
@@ -1767,192 +1801,165 @@ export default function CounselorDashboard() {
                 </div>
               );
 
+              const CardHead = ({ icon, color, title }) => (
+                <div style={s.cardHeader}>
+                  <div style={s.cardTitleRow}>
+                    <span style={{ ...s.dot, background:color }} />
+                    <h2 style={s.cardTitle}>{icon} {title}</h2>
+                  </div>
+                </div>
+              );
+
               return (
-                <div style={{ ...s.card, marginBottom:"20px" }}>
-                  <div style={s.cardHeader}>
-                    <div style={s.cardTitleRow}>
-                      <span style={{ ...s.dot, background:"#5B6BD8" }} />
-                      <h2 style={s.cardTitle}>Period Comparison</h2>
-                    </div>
-                    <div style={{ display:"flex", gap:"6px", flexWrap:"wrap" }}>
+                <>
+                  {/* Shared filter — applies to every comparison card below */}
+                  <div style={s.ovFilterBar}>
+                    <span style={{ fontSize:"12.5px", fontWeight:700, color:"#7B7F9E", fontFamily:"'Poppins',sans-serif" }}>Compare:</span>
+                    <div style={s.ovFilterModeGroup}>
                       {["all","week","month","year"].map(p => (
                         <button
                           key={p}
                           onClick={() => setCmpPeriod(p)}
-                          style={{
-                            border:"none", borderRadius:"8px", padding:"6px 12px", fontSize:"11.5px", fontWeight:700,
-                            cursor:"pointer", fontFamily:"'Poppins',sans-serif",
-                            background: cmpPeriod === p ? "#5B6BD8" : "#F0F2F8",
-                            color: cmpPeriod === p ? "#fff" : "#7B7F9E",
-                          }}
+                          style={{ ...s.ovFilterModeBtn, ...(cmpPeriod === p ? s.ovFilterModeBtnActive : {}) }}
                         >
                           {p === "all" ? "All" : `This ${PERIOD_LABEL[p]}`}
                         </button>
                       ))}
                     </div>
-                  </div>
-
-                  {comparisonLoading || !comparison ? (
-                    <div style={s.emptyBox}>
-                      <span style={{ fontSize:"32px" }}>📊</span>
-                      <p style={s.emptyText}>{comparisonLoading ? "Loading comparison…" : "No data yet."}</p>
-                    </div>
-                  ) : (
-                    <>
-                      <p style={{ fontSize:"12px", color:"#A8AECB", marginTop:"-6px", marginBottom:"18px" }}>
+                    {!comparisonLoading && comparison && (
+                      <span style={{ fontSize:"11.5px", color:"#A8AECB" }}>
                         {cmpPeriod === "all" ? "All-time totals" : (
                           <>Current: {fmtRange(comparison.currentRange)} &nbsp;vs&nbsp; Previous: {fmtRange(comparison.previousRange)}</>
                         )}
-                      </p>
+                      </span>
+                    )}
+                  </div>
 
-                      <div style={s.cmpGrid}>
-                        {/* Assessment severity trend */}
-                        <div style={s.cmpCard}>
-                          <div style={s.cmpCardTitle}>🧠 Assessment Severity Trend</div>
-                          <div style={s.cmpTileGrid}>
-                            {["HIGH","MEDIUM","LOW"].map(sev => (
-                              <Tile
-                                key={sev} label={sev} color={SEV_COLOR[sev]}
-                                value={comparison.severityTrend.current[sev]}
-                                previous={comparison.severityTrend.previous[sev]}
-                                goodDirection={sev === "LOW" ? "up" : "down"}
-                              />
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Most common identified concerns */}
-                        <div style={s.cmpCard}>
-                          <div style={s.cmpCardTitle}>🏷️ Most Common Concerns</div>
-                          {comparison.topConcerns.current.length === 0 ? (
-                            <p style={s.spEmptyText}>No concerns logged{cmpPeriod !== "all" ? " this period" : ""}.</p>
-                          ) : (
-                            <div style={s.cmpTileGrid}>
-                              {comparison.topConcerns.current.map(({ concern, count }) => {
-                                const prevCount = comparison.topConcerns.previous.find(c => c.concern === concern)?.count || 0;
-                                return <Tile key={concern} label={concern} value={count} previous={prevCount} goodDirection="down" />;
-                              })}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Counseling & appointment trends */}
-                        <div style={s.cmpCard}>
-                          <div style={s.cmpCardTitle}>📅 Counseling &amp; Appointment Trends</div>
-                          <div style={s.cmpTileGrid}>
+                  {comparisonLoading || !comparison ? (
+                    <div style={{ ...s.card, marginBottom:"20px" }}>
+                      <div style={s.emptyBox}>
+                        <span style={{ fontSize:"32px" }}>📊</span>
+                        <p style={s.emptyText}>{comparisonLoading ? "Loading comparison…" : "No data yet."}</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Assessment severity trend */}
+                      <div style={{ ...s.card, marginBottom:"20px" }}>
+                        <CardHead icon="🧠" color="#F87171" title="Assessment Severity Trend" />
+                        <div style={s.cmpTileGrid}>
+                          {["HIGH","MEDIUM","LOW"].map(sev => (
                             <Tile
-                              label="Counseling notes logged" color="#5B6BD8"
-                              value={comparison.counselingTrend.current.notes}
-                              previous={comparison.counselingTrend.previous.notes}
-                              goodDirection="up"
+                              key={sev} label={sev} color={SEV_COLOR[sev]}
+                              value={comparison.severityTrend.current[sev]}
+                              previous={comparison.severityTrend.previous[sev]}
+                              goodDirection={sev === "LOW" ? "up" : "down"}
                             />
-                            {[
-                              { label:"Appointments booked", key:"booked",    good:"neutral" },
-                              { label:"Completed",            key:"done",      good:"up" },
-                              { label:"Missed",               key:"missed",    good:"down" },
-                              { label:"Cancelled",            key:"cancelled", good:"down" },
-                            ].map(({ label, key, good }) => (
-                              <Tile
-                                key={key} label={label} color="#2D3047"
-                                value={comparison.appointmentTrend.current[key]}
-                                previous={comparison.appointmentTrend.previous[key]}
-                                goodDirection={good}
-                              />
-                            ))}
-                          </div>
+                          ))}
                         </div>
+                      </div>
 
-                        {/* Student assessment progress */}
-                        <div style={s.cmpCard}>
-                          <div style={s.cmpCardTitle}>📈 Student Assessment Progress</div>
-                          <div style={s.cmpTileGrid}>
-                            {[
-                              { label:"Improving",  key:"improving",   color:"#38C9B8", good:"up" },
-                              { label:"Worsening",  key:"worsening",   color:"#F87171", good:"down" },
-                              { label:"Unchanged",  key:"unchanged",   color:"#A8AECB", good:"neutral" },
-                              { label:"First assessment", key:"newBaseline", color:"#5B6BD8", good:"neutral" },
-                            ].map(({ label, key, color, good }) => (
-                              <Tile
-                                key={key} label={label} color={color}
-                                value={comparison.assessmentProgress.current[key]}
-                                previous={comparison.assessmentProgress.previous[key]}
-                                goodDirection={good}
-                              />
-                            ))}
+                      {/* Most common identified concerns */}
+                      <div style={{ ...s.card, marginBottom:"20px" }}>
+                        <CardHead icon="🏷️" color="#F9A72B" title="Most Common Concerns" />
+                        {comparison.topConcerns.current.length === 0 ? (
+                          <div style={s.emptyBox}>
+                            <span style={{ fontSize:"32px" }}>🏷️</span>
+                            <p style={s.emptyText}>No concerns logged{cmpPeriod !== "all" ? " this period" : ""}.</p>
                           </div>
-                          <p style={{ fontSize:"11px", color:"#A8AECB", marginTop:"10px" }}>
-                            Based on each student's latest assessment {cmpPeriod === "all" ? "" : "this period "}vs the one immediately before it.
-                          </p>
+                        ) : (
+                          <div style={s.cmpTileGrid}>
+                            {comparison.topConcerns.current.map(({ concern, count }) => {
+                              const prevCount = comparison.topConcerns.previous.find(c => c.concern === concern)?.count || 0;
+                              return <Tile key={concern} label={concern} value={count} previous={prevCount} goodDirection="down" />;
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Counseling & appointment trends */}
+                      <div style={{ ...s.card, marginBottom:"20px" }}>
+                        <CardHead icon="📅" color="#5B6BD8" title="Counseling & Appointment Trends" />
+                        <div style={s.cmpTileGrid}>
+                          <Tile
+                            label="Counseling notes logged" color="#5B6BD8"
+                            value={comparison.counselingTrend.current.notes}
+                            previous={comparison.counselingTrend.previous.notes}
+                            goodDirection="up"
+                          />
+                          {[
+                            { label:"Appointments booked", key:"booked",    good:"neutral" },
+                            { label:"Completed",            key:"done",      good:"up" },
+                            { label:"Missed",               key:"missed",    good:"down" },
+                            { label:"Cancelled",            key:"cancelled", good:"down" },
+                          ].map(({ label, key, good }) => (
+                            <Tile
+                              key={key} label={label} color="#2D3047"
+                              value={comparison.appointmentTrend.current[key]}
+                              previous={comparison.appointmentTrend.previous[key]}
+                              goodDirection={good}
+                            />
+                          ))}
                         </div>
+                      </div>
 
-                        {/* Active and resolved cases */}
-                        <div style={s.cmpCard}>
-                          <div style={s.cmpCardTitle}>📁 Active &amp; Resolved Cases</div>
+                      {/* Student assessment progress */}
+                      <div style={{ ...s.card, marginBottom:"20px" }}>
+                        <CardHead icon="📈" color="#38C9B8" title="Student Assessment Progress" />
+                        <div style={s.cmpTileGrid}>
+                          {[
+                            { label:"Improving",  key:"improving",   color:"#38C9B8", good:"up" },
+                            { label:"Worsening",  key:"worsening",   color:"#F87171", good:"down" },
+                            { label:"Unchanged",  key:"unchanged",   color:"#A8AECB", good:"neutral" },
+                            { label:"First assessment", key:"newBaseline", color:"#5B6BD8", good:"neutral" },
+                          ].map(({ label, key, color, good }) => (
+                            <Tile
+                              key={key} label={label} color={color}
+                              value={comparison.assessmentProgress.current[key]}
+                              previous={comparison.assessmentProgress.previous[key]}
+                              goodDirection={good}
+                            />
+                          ))}
+                        </div>
+                        <p style={{ fontSize:"11px", color:"#A8AECB", marginTop:"14px" }}>
+                          Based on each student's latest assessment {cmpPeriod === "all" ? "" : "this period "}vs the one immediately before it.
+                        </p>
+                      </div>
+
+                      {/* Active and resolved cases */}
+                      <div style={{ ...s.card, marginBottom:"20px" }}>
+                        <CardHead icon="📁" color="#7C6FCD" title="Active & Resolved Cases" />
+                        <div style={s.cmpTileGrid}>
+                          <Tile
+                            label="Cases opened" color="#5B6BD8"
+                            value={comparison.casesOpened.current}
+                            previous={comparison.casesOpened.previous}
+                            goodDirection="neutral"
+                          />
+                          <Tile
+                            label="Cases resolved" color="#38C9B8"
+                            value={comparison.caseEvents.current.resolved}
+                            previous={comparison.caseEvents.previous.resolved}
+                            goodDirection="up"
+                          />
+                        </div>
+                        <div style={{ marginTop:"18px", paddingTop:"14px", borderTop:"1px solid #F0F2F8" }}>
+                          <div style={{ fontSize:"11px", fontWeight:700, color:"#A8AECB", marginBottom:"10px", textTransform:"uppercase", letterSpacing:"0.04em" }}>Current caseload snapshot</div>
                           <div style={s.cmpTileGrid}>
-                            <Tile
-                              label="Cases opened" color="#5B6BD8"
-                              value={comparison.casesOpened.current}
-                              previous={comparison.casesOpened.previous}
-                              goodDirection="neutral"
-                            />
-                            <Tile
-                              label="Cases resolved" color="#38C9B8"
-                              value={comparison.caseEvents.current.resolved}
-                              previous={comparison.caseEvents.previous.resolved}
-                              goodDirection="up"
-                            />
-                          </div>
-                          <div style={{ marginTop:"14px", paddingTop:"12px", borderTop:"1px solid #F0F2F8" }}>
-                            <div style={{ fontSize:"11px", fontWeight:700, color:"#A8AECB", marginBottom:"8px", textTransform:"uppercase", letterSpacing:"0.04em" }}>Current caseload snapshot</div>
-                            <div style={s.cmpTileGrid}>
-                              {Object.entries(CASE_STATUS).map(([key, v]) => (
-                                <div key={key} style={s.cmpTile}>
-                                  <div style={{ ...s.cmpTileValue, color:v.color }}>{comparison.caseStatusNow[key] || 0}</div>
-                                  <div style={s.cmpTileLabel}>{v.label}</div>
-                                </div>
-                              ))}
-                            </div>
+                            {Object.entries(CASE_STATUS).map(([key, v]) => (
+                              <div key={key} style={s.cmpTile}>
+                                <div style={{ ...s.cmpTileValue, color:v.color }}>{comparison.caseStatusNow[key] || 0}</div>
+                                <div style={s.cmpTileLabel}>{v.label}</div>
+                              </div>
+                            ))}
                           </div>
                         </div>
                       </div>
                     </>
                   )}
-                </div>
+                </>
               );
             })()}
-
-            {/* Wellness headline */}
-            <div style={{ ...s.card, background:"linear-gradient(135deg,#1E2140 0%,#2D3166 100%)", marginBottom:"20px" }}>
-              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:"16px" }}>
-                <div>
-                  <p style={{ fontSize:"11px", fontWeight:"700", textTransform:"uppercase", letterSpacing:"0.1em", color:"rgba(255,255,255,0.5)", margin:"0 0 6px", fontFamily:"'Poppins',sans-serif" }}>
-                    Program Wellness Report
-                  </p>
-                  <p style={{ fontSize:"28px", fontWeight:"800", color:"#fff", margin:0, fontFamily:"'Poppins',sans-serif", lineHeight:1 }}>
-                    {total > 0 ? Math.round(low / total * 100) : 0}% Low Risk
-                  </p>
-                  <p style={{ fontSize:"13px", color:"rgba(255,255,255,0.55)", margin:"6px 0 0", fontFamily:"'Lato',sans-serif" }}>
-                    {low} of {total} students in healthy range · {high > 0 ? `${high} need immediate attention` : "no urgent cases"}
-                  </p>
-                </div>
-                <div style={{ display:"flex", flexWrap:"wrap", rowGap:"14px", gap:"24px" }}>
-                  {[
-                    { label:"Students",    value: total },
-                    { label:"Sessions",    value: Object.keys(appointments).length },
-                    // Every appointment a student has ever created — not
-                    // deduped per student like Sessions is, so a student who
-                    // booked more than once over time counts each time.
-                    { label:"Appointments Booked", value: apptList.length },
-                    { label:"Mood Entries",value: totalMoods },
-                  ].map(item => (
-                    <div key={item.label} style={{ textAlign:"center" }}>
-                      <div style={{ fontSize:"26px", fontWeight:"800", color:"#fff", fontFamily:"'Poppins',sans-serif", lineHeight:1 }}>{item.value}</div>
-                      <div style={{ fontSize:"11px", color:"rgba(255,255,255,0.5)", fontWeight:"600", marginTop:"4px", fontFamily:"'Poppins',sans-serif" }}>{item.label}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
 
             {/* Risk distribution + Session statistics */}
             <div style={s.twoCol}>
@@ -3843,16 +3850,6 @@ const s = {
   },
 
   /* ── Analytics: period comparison ── */
-  cmpGrid: {
-    display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "16px",
-  },
-  cmpCard: {
-    background: "#F8F9FC", border: "1px solid #EEF0F6", borderRadius: "14px", padding: "18px",
-  },
-  cmpCardTitle: {
-    fontSize: "14px", fontWeight: "800", color: "#2D3047",
-    fontFamily: "'Poppins',sans-serif", marginBottom: "14px",
-  },
   cmpTileGrid: {
     // Flexbox, not CSS grid — a grid's trailing partial row stretches its
     // one remaining tile across an unoccupied "1fr" column, leaving a stark
