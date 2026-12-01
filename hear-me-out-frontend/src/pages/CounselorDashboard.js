@@ -202,6 +202,10 @@ export default function CounselorDashboard() {
   const [appointments,   setAppointments] = useState({});
   const [apptList,       setApptList]     = useState([]);
   const [analytics,      setAnalytics]    = useState(null);
+  const [cmpPeriod,         setCmpPeriod]         = useState("month");
+  const [comparison,        setComparison]        = useState(null);
+  const [comparisonLoading, setComparisonLoading] = useState(false);
+  const comparisonLoadedRef = useRef(false);
   const [search,         setSearch]       = useState("");
   const [sevFilter,      setSevFilter]    = useState("HIGH");
   const [loading,        setLoading]      = useState(true);
@@ -358,6 +362,15 @@ export default function CounselorDashboard() {
     } catch (e) { console.log(e); }
   };
 
+  const fetchComparison = async (period) => {
+    setComparisonLoading(true);
+    try {
+      const res = await API.get(`/analytics/comparison?period=${period}`);
+      setComparison(res.data);
+    } catch (e) { console.log(e); }
+    finally { setComparisonLoading(false); }
+  };
+
   // Recompute the Overview's mood breakdown whenever the day/month/year
   // filter changes — the initial "all time" load is already covered by the
   // Promise.all on mount, so skip firing this a second time right away.
@@ -365,6 +378,18 @@ export default function CounselorDashboard() {
     if (!ovFilterMountRef.current) { ovFilterMountRef.current = true; return; }
     fetchAnalytics(ovFilterRange);
   }, [ovFilterMode, ovFilterDay, ovFilterMonth, ovFilterYear]); // eslint-disable-line
+
+  // Lazy-load the period comparison the first time the Analytics tab is
+  // opened, then refetch whenever the counselor switches week/month/year.
+  useEffect(() => {
+    if (tab === "analytics" && !comparisonLoadedRef.current) {
+      comparisonLoadedRef.current = true;
+      fetchComparison(cmpPeriod);
+    }
+  }, [tab]); // eslint-disable-line
+  useEffect(() => {
+    if (comparisonLoadedRef.current) fetchComparison(cmpPeriod);
+  }, [cmpPeriod]); // eslint-disable-line
 
   // Pop a toast in the corner for ~5s, restarting the timer if another arrives
   const showToast = useCallback((text) => {
@@ -1702,6 +1727,180 @@ export default function CounselorDashboard() {
         {/* ══════════ ANALYTICS TAB — aggregate data only, no actions ══════════ */}
         {tab === "analytics" && (
           <div style={{ padding: "28px 32px" }}>
+            {/* Period comparison — descriptive statistics only, no AI/ML;
+                every judgment call stays with the Guidance Office. */}
+            {(() => {
+              const PERIOD_LABEL = { week: "Week", month: "Month", year: "Year" };
+              const fmtRange = (r) => r ? `${new Date(r.from).toLocaleDateString("en-US",{month:"short",day:"numeric"})} – ${new Date(r.to).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}` : "";
+
+              const Delta = ({ current, previous, goodDirection = "down" }) => {
+                const diff = current - previous;
+                const pct = previous > 0 ? Math.round((diff / previous) * 100) : (current > 0 ? 100 : 0);
+                if (diff === 0) return <span style={{ fontSize:"11px", fontWeight:700, color:"#A8AECB" }}>▬ No change</span>;
+                const isGood = goodDirection === "down" ? diff < 0 : diff > 0;
+                const color = isGood ? "#38C9B8" : "#F87171";
+                return (
+                  <span style={{ fontSize:"11px", fontWeight:700, color }}>
+                    {diff > 0 ? "▲" : "▼"} {Math.abs(pct)}% vs last {PERIOD_LABEL[cmpPeriod].toLowerCase()}
+                  </span>
+                );
+              };
+
+              return (
+                <div style={{ ...s.card, marginBottom:"20px" }}>
+                  <div style={s.cardHeader}>
+                    <div style={s.cardTitleRow}>
+                      <span style={{ ...s.dot, background:"#5B6BD8" }} />
+                      <h2 style={s.cardTitle}>Period Comparison</h2>
+                    </div>
+                    <div style={{ display:"flex", gap:"6px" }}>
+                      {["week","month","year"].map(p => (
+                        <button
+                          key={p}
+                          onClick={() => setCmpPeriod(p)}
+                          style={{
+                            border:"none", borderRadius:"8px", padding:"6px 12px", fontSize:"11.5px", fontWeight:700,
+                            cursor:"pointer", fontFamily:"'Poppins',sans-serif",
+                            background: cmpPeriod === p ? "#5B6BD8" : "#F0F2F8",
+                            color: cmpPeriod === p ? "#fff" : "#7B7F9E",
+                          }}
+                        >
+                          This {PERIOD_LABEL[p]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {comparisonLoading || !comparison ? (
+                    <div style={s.emptyBox}>
+                      <span style={{ fontSize:"32px" }}>📊</span>
+                      <p style={s.emptyText}>{comparisonLoading ? "Loading comparison…" : "No data yet."}</p>
+                    </div>
+                  ) : (
+                    <>
+                      <p style={{ fontSize:"11px", color:"#A8AECB", marginTop:"-6px", marginBottom:"16px" }}>
+                        Current: {fmtRange(comparison.currentRange)} &nbsp;vs&nbsp; Previous: {fmtRange(comparison.previousRange)}
+                      </p>
+
+                      <div style={s.cmpGrid}>
+                        {/* Assessment severity trend */}
+                        <div style={s.cmpCard}>
+                          <div style={s.cmpCardTitle}>🧠 Assessment Severity Trend</div>
+                          {["HIGH","MEDIUM","LOW"].map(sev => (
+                            <div key={sev} style={s.cmpRow}>
+                              <span style={{ ...s.cmpRowLabel, color: SEV_COLOR[sev] }}>{sev}</span>
+                              <span style={s.cmpRowNums}>
+                                {comparison.severityTrend.current[sev]} <span style={{ color:"#C5C9DD" }}>(was {comparison.severityTrend.previous[sev]})</span>
+                              </span>
+                              <Delta current={comparison.severityTrend.current[sev]} previous={comparison.severityTrend.previous[sev]} goodDirection={sev === "LOW" ? "up" : "down"} />
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Most common identified concerns */}
+                        <div style={s.cmpCard}>
+                          <div style={s.cmpCardTitle}>🏷️ Most Common Concerns</div>
+                          {comparison.topConcerns.current.length === 0 ? (
+                            <p style={s.spEmptyText}>No concerns logged this period.</p>
+                          ) : comparison.topConcerns.current.map(({ concern, count }) => {
+                            const prevCount = comparison.topConcerns.previous.find(c => c.concern === concern)?.count || 0;
+                            return (
+                              <div key={concern} style={s.cmpRow}>
+                                <span style={s.cmpRowLabel}>{concern}</span>
+                                <span style={s.cmpRowNums}>{count} <span style={{ color:"#C5C9DD" }}>(was {prevCount})</span></span>
+                                <Delta current={count} previous={prevCount} goodDirection="down" />
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Counseling & appointment trends */}
+                        <div style={s.cmpCard}>
+                          <div style={s.cmpCardTitle}>📅 Counseling &amp; Appointment Trends</div>
+                          {[
+                            { label:"Counseling notes logged", key:"notes",  src:"counselingTrend", good:"up" },
+                          ].map(({ label, key, src, good }) => (
+                            <div key={key} style={s.cmpRow}>
+                              <span style={s.cmpRowLabel}>{label}</span>
+                              <span style={s.cmpRowNums}>
+                                {comparison[src].current[key]} <span style={{ color:"#C5C9DD" }}>(was {comparison[src].previous[key]})</span>
+                              </span>
+                              <Delta current={comparison[src].current[key]} previous={comparison[src].previous[key]} goodDirection={good} />
+                            </div>
+                          ))}
+                          {[
+                            { label:"Appointments booked", key:"booked",    good:"neutral" },
+                            { label:"Completed",            key:"done",      good:"up" },
+                            { label:"Missed",               key:"missed",    good:"down" },
+                            { label:"Cancelled",            key:"cancelled", good:"down" },
+                          ].map(({ label, key, good }) => (
+                            <div key={key} style={s.cmpRow}>
+                              <span style={s.cmpRowLabel}>{label}</span>
+                              <span style={s.cmpRowNums}>
+                                {comparison.appointmentTrend.current[key]} <span style={{ color:"#C5C9DD" }}>(was {comparison.appointmentTrend.previous[key]})</span>
+                              </span>
+                              {good === "neutral"
+                                ? <span style={{ fontSize:"11px", color:"#A8AECB" }}>—</span>
+                                : <Delta current={comparison.appointmentTrend.current[key]} previous={comparison.appointmentTrend.previous[key]} goodDirection={good} />}
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Student assessment progress */}
+                        <div style={s.cmpCard}>
+                          <div style={s.cmpCardTitle}>📈 Student Assessment Progress</div>
+                          {[
+                            { label:"Improving",  key:"improving",   color:"#38C9B8" },
+                            { label:"Worsening",  key:"worsening",   color:"#F87171" },
+                            { label:"Unchanged",  key:"unchanged",   color:"#A8AECB" },
+                            { label:"First assessment (no baseline)", key:"newBaseline", color:"#5B6BD8" },
+                          ].map(({ label, key, color }) => (
+                            <div key={key} style={s.cmpRow}>
+                              <span style={{ ...s.cmpRowLabel, color }}>{label}</span>
+                              <span style={s.cmpRowNums}>
+                                {comparison.assessmentProgress.current[key]} <span style={{ color:"#C5C9DD" }}>(was {comparison.assessmentProgress.previous[key]})</span>
+                              </span>
+                            </div>
+                          ))}
+                          <p style={{ fontSize:"10.5px", color:"#A8AECB", marginTop:"6px" }}>
+                            Based on each student's latest assessment this period vs the one immediately before it.
+                          </p>
+                        </div>
+
+                        {/* Active and resolved cases */}
+                        <div style={s.cmpCard}>
+                          <div style={s.cmpCardTitle}>📁 Active &amp; Resolved Cases</div>
+                          <div style={s.cmpRow}>
+                            <span style={s.cmpRowLabel}>Cases opened</span>
+                            <span style={s.cmpRowNums}>
+                              {comparison.casesOpened.current} <span style={{ color:"#C5C9DD" }}>(was {comparison.casesOpened.previous})</span>
+                            </span>
+                            <Delta current={comparison.casesOpened.current} previous={comparison.casesOpened.previous} goodDirection="down" />
+                          </div>
+                          <div style={s.cmpRow}>
+                            <span style={s.cmpRowLabel}>Cases resolved</span>
+                            <span style={s.cmpRowNums}>
+                              {comparison.caseEvents.current.resolved} <span style={{ color:"#C5C9DD" }}>(was {comparison.caseEvents.previous.resolved})</span>
+                            </span>
+                            <Delta current={comparison.caseEvents.current.resolved} previous={comparison.caseEvents.previous.resolved} goodDirection="up" />
+                          </div>
+                          <div style={{ marginTop:"10px", paddingTop:"10px", borderTop:"1px solid #F0F2F8" }}>
+                            <div style={{ fontSize:"10.5px", fontWeight:700, color:"#A8AECB", marginBottom:"6px", textTransform:"uppercase", letterSpacing:"0.04em" }}>Current caseload snapshot</div>
+                            {Object.entries(CASE_STATUS).map(([key, v]) => (
+                              <div key={key} style={s.cmpRow}>
+                                <span style={{ ...s.cmpRowLabel, color:v.color }}>{v.label}</span>
+                                <span style={s.cmpRowNums}>{comparison.caseStatusNow[key] || 0}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Wellness headline */}
             <div style={{ ...s.card, background:"linear-gradient(135deg,#1E2140 0%,#2D3166 100%)", marginBottom:"20px" }}>
               <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:"16px" }}>
@@ -3621,6 +3820,29 @@ const s = {
   timelineDot: {
     width: "26px", height: "26px", borderRadius: "50%", flexShrink: 0,
     display: "flex", alignItems: "center", justifyContent: "center", fontSize: "13px",
+  },
+
+  /* ── Analytics: period comparison ── */
+  cmpGrid: {
+    display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px",
+  },
+  cmpCard: {
+    background: "#F8F9FC", border: "1px solid #EEF0F6", borderRadius: "14px", padding: "16px",
+  },
+  cmpCardTitle: {
+    fontSize: "12.5px", fontWeight: "800", color: "#2D3047",
+    fontFamily: "'Poppins',sans-serif", marginBottom: "10px",
+  },
+  cmpRow: {
+    display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px",
+    padding: "6px 0", borderBottom: "1px solid #EEF0F6",
+  },
+  cmpRowLabel: {
+    fontSize: "12px", fontWeight: 700, color: "#2D3047", fontFamily: "'Poppins',sans-serif", flex: "1 1 auto",
+  },
+  cmpRowNums: {
+    fontSize: "12.5px", fontWeight: 700, color: "#2D3047", fontFamily: "'Poppins',sans-serif",
+    whiteSpace: "nowrap", flexShrink: 0,
   },
 
   /* ── Overview date filter ── */

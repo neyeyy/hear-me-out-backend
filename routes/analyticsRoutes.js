@@ -1,10 +1,12 @@
 const express  = require("express");
 const router   = express.Router();
 
-const User        = require("../models/User");
-const Mood        = require("../models/Mood");
-const Appointment = require("../models/Appointment");
-const Assessment  = require("../models/Assessment");
+const User           = require("../models/User");
+const Mood           = require("../models/Mood");
+const Appointment    = require("../models/Appointment");
+const Assessment     = require("../models/Assessment");
+const CounselorNote   = require("../models/CounselorNote");
+const authMiddleware = require("../middleware/authMiddleware");
 
 // GET /api/analytics/dashboard
 // Optional ?from=<ISO date>&to=<ISO date> scopes the mood breakdown to that
@@ -73,6 +75,183 @@ router.get("/dashboard", async (req, res) => {
 
   } catch (err) {
     console.log(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+/* ── Period-over-period comparison ───────────────────────────
+   Pure descriptive statistics / rule-based comparisons — no AI/ML of
+   any kind. Everything here is a count, a percentage, or a simple
+   score-vs-previous-score direction check; the Guidance Office makes
+   every actual judgment call.
+   GET /api/analytics/comparison?period=week|month|year (default month)
+─────────────────────────────────────────────────────────────── */
+function startOfWeek(d) {
+  const x = new Date(d);
+  const diff = x.getDay() === 0 ? -6 : 1 - x.getDay();
+  x.setDate(x.getDate() + diff);
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+function startOfMonth(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
+function startOfYear(d)  { return new Date(d.getFullYear(), 0, 1); }
+
+router.get("/comparison", authMiddleware, async (req, res) => {
+  try {
+    const period = ["week", "month", "year"].includes(req.query.period) ? req.query.period : "month";
+    const now = new Date();
+
+    let currentFrom, previousFrom, previousTo;
+    if (period === "week") {
+      currentFrom = startOfWeek(now);
+      previousTo  = currentFrom;
+      previousFrom = new Date(currentFrom); previousFrom.setDate(previousFrom.getDate() - 7);
+    } else if (period === "year") {
+      currentFrom  = startOfYear(now);
+      previousTo   = currentFrom;
+      previousFrom = new Date(currentFrom.getFullYear() - 1, 0, 1);
+    } else {
+      currentFrom  = startOfMonth(now);
+      previousTo   = currentFrom;
+      previousFrom = new Date(currentFrom.getFullYear(), currentFrom.getMonth() - 1, 1);
+    }
+    const currentTo = now;
+
+    // current = [currentFrom, currentTo] inclusive "now"; previous = [previousFrom, previousTo) — the matching prior stretch of the same length.
+    function bucketFor(date) {
+      const d = new Date(date);
+      if (d >= currentFrom && d <= currentTo) return "current";
+      if (d >= previousFrom && d < previousTo) return "previous";
+      return null;
+    }
+
+    /* 1. Assessment severity trend */
+    const sevBucket = () => ({ HIGH: 0, MEDIUM: 0, LOW: 0, total: 0 });
+    const severityTrend = { current: sevBucket(), previous: sevBucket() };
+    const assessmentsInRange = await Assessment.find(
+      { createdAt: { $gte: previousFrom, $lte: currentTo } },
+      "severity createdAt"
+    );
+    assessmentsInRange.forEach(a => {
+      const bucket = bucketFor(a.createdAt);
+      if (!bucket) return;
+      severityTrend[bucket][a.severity] = (severityTrend[bucket][a.severity] || 0) + 1;
+      severityTrend[bucket].total += 1;
+    });
+
+    /* 2. Student assessment progress — each student's latest assessment in a
+       period compared to the one immediately before it (improving = lower
+       combined score, worsening = higher, unchanged = equal). A student's
+       very first-ever assessment has nothing to compare against. */
+    const allAssessments = await Assessment.find({}, "studentId score createdAt").sort({ createdAt: 1 });
+    const byStudent = new Map();
+    allAssessments.forEach(a => {
+      const key = String(a.studentId);
+      if (!byStudent.has(key)) byStudent.set(key, []);
+      byStudent.get(key).push(a);
+    });
+
+    function computeProgress(from, to, inclusiveEnd) {
+      const result = { improving: 0, worsening: 0, unchanged: 0, newBaseline: 0, total: 0 };
+      byStudent.forEach(list => {
+        let idx = -1;
+        for (let i = list.length - 1; i >= 0; i--) {
+          const t = list[i].createdAt;
+          if (t >= from && (inclusiveEnd ? t <= to : t < to)) { idx = i; break; }
+        }
+        if (idx === -1) return;
+        result.total += 1;
+        if (idx === 0) { result.newBaseline += 1; return; }
+        const curr = list[idx].score, prev = list[idx - 1].score;
+        if (curr < prev) result.improving += 1;
+        else if (curr > prev) result.worsening += 1;
+        else result.unchanged += 1;
+      });
+      return result;
+    }
+    const assessmentProgress = {
+      current:  computeProgress(currentFrom, currentTo, true),
+      previous: computeProgress(previousFrom, previousTo, false),
+    };
+
+    /* 3. Counseling notes, identified concerns, and case-resolution events */
+    const notesInRange = await CounselorNote.find(
+      { createdAt: { $gte: previousFrom, $lte: currentTo } },
+      "studentId concerns caseStatus createdAt"
+    );
+    const counselingTrend = { current: { notes: 0 }, previous: { notes: 0 } };
+    const concernCounts   = { current: {}, previous: {} };
+    const caseEvents      = { current: { resolved: 0 }, previous: { resolved: 0 } };
+    notesInRange.forEach(n => {
+      const bucket = bucketFor(n.createdAt);
+      if (!bucket) return;
+      counselingTrend[bucket].notes += 1;
+      (n.concerns || []).forEach(c => {
+        concernCounts[bucket][c] = (concernCounts[bucket][c] || 0) + 1;
+      });
+      if (n.caseStatus === "RESOLVED") caseEvents[bucket].resolved += 1;
+    });
+    const topList = (obj) => Object.entries(obj)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([concern, count]) => ({ concern, count }));
+    const topConcerns = { current: topList(concernCounts.current), previous: topList(concernCounts.previous) };
+
+    // Case "opened" = the student's earliest-ever counselor note.
+    const allNotes = await CounselorNote.find({}, "studentId createdAt").sort({ createdAt: 1 });
+    const firstNoteDate = new Map();
+    allNotes.forEach(n => {
+      const key = String(n.studentId);
+      if (!firstNoteDate.has(key)) firstNoteDate.set(key, n.createdAt);
+    });
+    const casesOpened = { current: 0, previous: 0 };
+    firstNoteDate.forEach(date => {
+      const bucket = bucketFor(date);
+      if (bucket) casesOpened[bucket] += 1;
+    });
+
+    // Snapshot of every student's CURRENT case status (their most recent note).
+    const latestNoteStatus = await CounselorNote.aggregate([
+      { $sort: { createdAt: -1 } },
+      { $group: { _id: "$studentId", caseStatus: { $first: "$caseStatus" } } },
+    ]);
+    const caseStatusNow = { ACTIVE: 0, UNDER_MONITORING: 0, REFERRED: 0, RESOLVED: 0 };
+    latestNoteStatus.forEach(n => {
+      caseStatusNow[n.caseStatus] = (caseStatusNow[n.caseStatus] || 0) + 1;
+    });
+
+    /* 4. Appointment / counseling-session trend */
+    const apptBucket = () => ({ booked: 0, done: 0, missed: 0, cancelled: 0 });
+    const appointmentTrend = { current: apptBucket(), previous: apptBucket() };
+    const apptsInRange = await Appointment.find(
+      { createdAt: { $gte: previousFrom, $lte: currentTo } },
+      "status createdAt"
+    );
+    apptsInRange.forEach(a => {
+      const bucket = bucketFor(a.createdAt);
+      if (!bucket) return;
+      appointmentTrend[bucket].booked += 1;
+      if (a.status === "DONE") appointmentTrend[bucket].done += 1;
+      else if (a.status === "MISSED") appointmentTrend[bucket].missed += 1;
+      else if (a.status === "CANCELLED") appointmentTrend[bucket].cancelled += 1;
+    });
+
+    res.json({
+      period,
+      currentRange:  { from: currentFrom, to: currentTo },
+      previousRange: { from: previousFrom, to: previousTo },
+      severityTrend,
+      assessmentProgress,
+      topConcerns,
+      counselingTrend,
+      appointmentTrend,
+      caseEvents,
+      casesOpened,
+      caseStatusNow,
+    });
+
+  } catch (err) {
+    console.log("❌ Analytics comparison error:", err.message);
     res.status(500).json({ message: "Server error" });
   }
 });
