@@ -20,6 +20,12 @@ const userSchema = new mongoose.Schema({
   },
   resetToken:       { type: String, default: null },
   resetTokenExpiry: { type: Date,   default: null },
+
+  // Set by a counselor to request an out-of-cycle reassessment; the student
+  // is prompted to retake the PHQ-9/GAD-7 on next login, same as the
+  // automatic 30-day due date. Cleared once they submit a new assessment.
+  followUpRequested:   { type: Boolean, default: false },
+  followUpRequestedAt: { type: Date,    default: null },
 }, { timestamps: true });
 
 userSchema.index({ email: 1 });

@@ -39,6 +39,17 @@ const CASE_STATUS = {
   RESOLVED:         { label: "Resolved",           color: "#38C9B8" },
 };
 
+// Clinical severity bands reported by the PHQ-9/GAD-7 themselves — distinct
+// from the app's own LOW/MEDIUM/HIGH scheduling risk tier.
+const CLINICAL_LABEL = {
+  minimal: "Minimal", mild: "Mild", moderate: "Moderate",
+  moderately_severe: "Moderately Severe", severe: "Severe",
+};
+const CLINICAL_COLOR = {
+  minimal: "#38C9B8", mild: "#4ECDC4", moderate: "#F9A72B",
+  moderately_severe: "#F97B6B", severe: "#F87171",
+};
+
 /* ─── Student profile trend chart ───────────────────────────
    A small dependency-free line chart: a solid data line, a dashed
    "Average" reference line with a direct end label (same pattern as
@@ -205,6 +216,11 @@ export default function CounselorDashboard() {
   const [showAssessHistory, setShowAssessHistory] = useState(false);
   const [showMoodHistory,   setShowMoodHistory]   = useState(false);
   const [showNotesHistory,  setShowNotesHistory]  = useState(false);
+  const [showProgressTimeline, setShowProgressTimeline] = useState(false);
+  const [requestingFollowup, setRequestingFollowup] = useState(false);
+  const [resolvingCase,      setResolvingCase]      = useState(false);
+  const [showResolveConfirm, setShowResolveConfirm] = useState(false);
+  const [resolveReason,      setResolveReason]      = useState("");
   // schedule tab
   const [weekOffset,     setWeekOffset]   = useState(0);
   const [ovWeekOffset,   setOvWeekOffset] = useState(0);
@@ -574,6 +590,9 @@ export default function CounselorDashboard() {
     setShowAssessHistory(false);
     setShowMoodHistory(false);
     setShowNotesHistory(false);
+    setShowProgressTimeline(false);
+    setShowResolveConfirm(false);
+    setResolveReason("");
     setNoteText("");
     setNoteConcerns([]);
     setNoteInterventions("");
@@ -635,6 +654,47 @@ export default function CounselorDashboard() {
       console.log(e);
     } finally {
       setNoteSubmitting(false);
+    }
+  };
+
+  const requestFollowup = async () => {
+    if (!profileStudent || requestingFollowup) return;
+    setRequestingFollowup(true);
+    try {
+      const res = await API.post(`/users/students/${profileStudent._id}/request-followup`);
+      if (res.data.success) {
+        setProfileData(prev => ({
+          ...prev,
+          student: { ...prev.student, followUpRequested: true, followUpRequestedAt: res.data.followUpRequestedAt },
+        }));
+      }
+    } catch (e) {
+      console.log(e);
+    } finally {
+      setRequestingFollowup(false);
+    }
+  };
+
+  const resolveCase = async () => {
+    if (!profileStudent || resolvingCase) return;
+    setResolvingCase(true);
+    try {
+      const res = await API.post(`/users/students/${profileStudent._id}/resolve-case`, {
+        reason: resolveReason.trim(),
+      });
+      if (res.data.success) {
+        setProfileData(prev => ({
+          ...prev,
+          notes: [res.data.note, ...(prev?.notes || [])],
+          caseStatus: "RESOLVED",
+        }));
+        setShowResolveConfirm(false);
+        setResolveReason("");
+      }
+    } catch (e) {
+      console.log(e);
+    } finally {
+      setResolvingCase(false);
     }
   };
 
@@ -1585,6 +1645,13 @@ export default function CounselorDashboard() {
                                       Case: {CASE_STATUS[student.caseStatus || "ACTIVE"].label}
                                     </span>
                                   </div>
+                                  {student.safetyFlag && (
+                                    <div style={{ marginBottom:"4px" }}>
+                                      <span style={{ fontSize:"10px", fontWeight:700, padding:"2px 8px", borderRadius:"99px", background:"#FFF0EE", color:"#F87171" }}>
+                                        🚩 Safety review
+                                      </span>
+                                    </div>
+                                  )}
                                   {app ? (
                                     app.status === "DONE"
                                       ? <span style={s.stDone}>✓ Session done</span>
@@ -2375,20 +2442,42 @@ export default function CounselorDashboard() {
             return String(sid) === String(profileStudent._id);
           })
           .sort((a, b) => new Date(b.scheduleDate || b.createdAt) - new Date(a.scheduleDate || a.createdAt));
-        const assessments = profileData?.assessments || [];
+        const assessments = profileData?.assessments || []; // newest-first (from API)
         const moods        = profileData?.moods || [];
         const notes         = profileData?.notes || [];
         const caseStatus     = profileData?.caseStatus || "ACTIVE";
+        const student         = profileData?.student || null;
         const fmtDate = (d) => new Date(d).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
         const fmtDay  = (d) => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
-        const scorePoints = [...assessments].reverse().map(a => ({
-          x: new Date(a.createdAt), y: a.score, label: `Score ${a.score} (${a.severity})`,
+        const assessmentsAsc = [...assessments].reverse(); // oldest-first, for charts
+
+        const phq9Points = assessmentsAsc.map(a => ({
+          x: new Date(a.createdAt), y: a.phq9Score,
+          label: `PHQ-9: ${a.phq9Score} (${CLINICAL_LABEL[a.phq9Severity] || a.phq9Severity})`,
+          color: a.phq9Item9Flag ? "#F87171" : undefined,
+        }));
+        const gad7Points = assessmentsAsc.map(a => ({
+          x: new Date(a.createdAt), y: a.gad7Score,
+          label: `GAD-7: ${a.gad7Score} (${CLINICAL_LABEL[a.gad7Severity] || a.gad7Severity})`,
         }));
         const moodPoints = [...moods].reverse().map(m => ({
           x: new Date(m.createdAt), y: MOOD_WELLBEING[m.mood] || 2,
           label: m.mood, emoji: MOOD_META[m.mood]?.emoji || "",
         }));
+
+        // Continuous monitoring: initial vs previous vs current assessment.
+        const initialAssessment  = assessmentsAsc[0] || null;
+        const currentAssessment  = assessments[0] || null;
+        const previousAssessment = assessments[1] || null;
+        const latestSafetyFlag   = !!(currentAssessment && currentAssessment.phq9Item9Flag);
+
+        // Merges assessment + counseling/intervention history into one
+        // chronological progress trail, newest first.
+        const timelineItems = [
+          ...assessments.map(a => ({ type: "assessment", date: a.createdAt, data: a })),
+          ...notes.map(n => ({ type: "note", date: n.createdAt, data: n })),
+        ].sort((a, b) => new Date(b.date) - new Date(a.date));
 
         return (
           <div style={s.modalOverlay} onClick={closeStudentProfile}>
@@ -2415,20 +2504,67 @@ export default function CounselorDashboard() {
                 <div style={s.spBody}>
                   {/* Current status */}
                   <div style={s.spSectionTitle}>Current Status</div>
-                  <div style={{ display:"flex", gap:"10px", flexWrap:"wrap", marginBottom:"20px" }}>
+
+                  {latestSafetyFlag && (
+                    <div style={s.safetyBanner}>
+                      🚩 <strong>Safety review:</strong> the most recent PHQ-9 had a positive response on item 9 (thoughts of self-harm) — please follow up with the student directly.
+                    </div>
+                  )}
+
+                  <div style={{ display:"flex", gap:"10px", flexWrap:"wrap", marginBottom:"14px" }}>
                     <div style={{ ...s.pill, background: `${CASE_STATUS[caseStatus].color}18`, color: CASE_STATUS[caseStatus].color, fontWeight:700 }}>
                       Case: {CASE_STATUS[caseStatus].label}
                     </div>
                     <div style={{ ...s.pill, background: profileStudent.severity ? `${SEV_COLOR[profileStudent.severity]}18` : "#F1F2F6", color: profileStudent.severity ? SEV_COLOR[profileStudent.severity] : "#A8AECB", fontWeight:700 }}>
                       {profileStudent.severity || "No assessment"} risk
                     </div>
-                    {profileStudent.score > 0 && (
-                      <div style={{ ...s.pill, background:"#EEF0FD", color:"#5B6BD8", fontWeight:700 }}>Latest score: {profileStudent.score}</div>
+                    {currentAssessment && (
+                      <>
+                        <div style={{ ...s.pill, background:"#EEF0FD", color:"#5B6BD8", fontWeight:700 }}>PHQ-9: {currentAssessment.phq9Score}</div>
+                        <div style={{ ...s.pill, background:"#F3EEFD", color:"#7C6FCD", fontWeight:700 }}>GAD-7: {currentAssessment.gad7Score}</div>
+                      </>
                     )}
                     <div style={{ ...s.pill, background:"#F0F2F8", color:"#7B7F9E", fontWeight:700 }}>
                       Joined {new Date(profileStudent.createdAt).toLocaleDateString("en-US", { month:"short", day:"numeric", year:"numeric" })}
                     </div>
                   </div>
+
+                  <div style={{ display:"flex", gap:"8px", flexWrap:"wrap", alignItems:"center", marginBottom:"20px" }}>
+                    {student?.followUpRequested ? (
+                      <span style={{ ...s.pill, background:"#FFF8EC", color:"#F9A72B", fontWeight:700 }}>
+                        ⏳ Follow-up requested{student.followUpRequestedAt ? ` · ${fmtDay(student.followUpRequestedAt)}` : ""}
+                      </span>
+                    ) : (
+                      <button onClick={requestFollowup} disabled={requestingFollowup} style={s.spActionBtnOutline}>
+                        {requestingFollowup ? "Requesting…" : "📋 Request follow-up assessment"}
+                      </button>
+                    )}
+
+                    {caseStatus !== "RESOLVED" && !showResolveConfirm && (
+                      <button onClick={() => setShowResolveConfirm(true)} style={s.spActionBtnOutline}>
+                        ✓ Resolve case
+                      </button>
+                    )}
+                  </div>
+
+                  {showResolveConfirm && (
+                    <div style={s.spResolveConfirm}>
+                      <input
+                        value={resolveReason}
+                        onChange={e => setResolveReason(e.target.value)}
+                        placeholder="Reason for resolving (optional)…"
+                        style={{ ...s.spNoteInput, display:"block", width:"100%", minHeight:"36px", fontSize:"12.5px" }}
+                      />
+                      <div style={{ display:"flex", gap:"8px", marginTop:"8px" }}>
+                        <button onClick={resolveCase} disabled={resolvingCase} style={s.spActionBtnSolid}>
+                          {resolvingCase ? "Resolving…" : "Confirm resolve"}
+                        </button>
+                        <button onClick={() => { setShowResolveConfirm(false); setResolveReason(""); }} style={s.spActionBtnGhost}>
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Counselor notes — private commentary to track sessions */}
                   <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:"10px" }}>
@@ -2594,7 +2730,62 @@ export default function CounselorDashboard() {
                     <p style={s.spEmptyText}>No assessments taken yet.</p>
                   ) : (
                     <div style={{ marginBottom:"20px" }}>
-                      {scorePoints.length >= 2 && <TrendChart points={scorePoints} color="#5B6BD8" />}
+                      {/* Initial vs previous vs current */}
+                      <div style={s.compareGrid}>
+                        {[
+                          { key:"initial",  label:"Initial",  a:initialAssessment, prev:null },
+                          { key:"previous", label:"Previous", a:previousAssessment, prev:null },
+                          { key:"current",  label:"Current",  a:currentAssessment, prev:previousAssessment },
+                        ].map(({ key, label, a, prev }) => (
+                          <div key={key} style={s.compareCol}>
+                            <div style={s.compareLabel}>{label}</div>
+                            {a ? (
+                              <>
+                                <div style={s.compareDate}>{fmtDay(a.createdAt)}</div>
+                                <div style={s.compareRow}>
+                                  <span style={s.compareMetric}>PHQ-9</span>
+                                  <span style={{ fontSize:"12px", fontWeight:700, color: CLINICAL_COLOR[a.phq9Severity] }}>
+                                    {a.phq9Score}
+                                    {prev && a.phq9Score !== prev.phq9Score && (
+                                      <span style={{ marginLeft:"4px", color: a.phq9Score > prev.phq9Score ? "#F87171" : "#38C9B8" }}>
+                                        {a.phq9Score > prev.phq9Score ? "▲" : "▼"}
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+                                <div style={s.compareRow}>
+                                  <span style={s.compareMetric}>GAD-7</span>
+                                  <span style={{ fontSize:"12px", fontWeight:700, color: CLINICAL_COLOR[a.gad7Severity] }}>
+                                    {a.gad7Score}
+                                    {prev && a.gad7Score !== prev.gad7Score && (
+                                      <span style={{ marginLeft:"4px", color: a.gad7Score > prev.gad7Score ? "#F87171" : "#38C9B8" }}>
+                                        {a.gad7Score > prev.gad7Score ? "▲" : "▼"}
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+                                {a.phq9Item9Flag && (
+                                  <div style={{ marginTop:"4px", fontSize:"10px", fontWeight:700, color:"#F87171" }}>🚩 Safety flag</div>
+                                )}
+                              </>
+                            ) : <div style={s.compareEmpty}>No data</div>}
+                          </div>
+                        ))}
+                      </div>
+
+                      {phq9Points.length >= 2 && (
+                        <>
+                          <div style={{ fontSize:"11px", fontWeight:700, color:"#5B6BD8", marginBottom:"4px" }}>PHQ-9 (Depression)</div>
+                          <TrendChart points={phq9Points} color="#5B6BD8" />
+                        </>
+                      )}
+                      {gad7Points.length >= 2 && (
+                        <>
+                          <div style={{ fontSize:"11px", fontWeight:700, color:"#7C6FCD", marginBottom:"4px" }}>GAD-7 (Anxiety)</div>
+                          <TrendChart points={gad7Points} color="#7C6FCD" />
+                        </>
+                      )}
+
                       {!showAssessHistory ? (
                         <p style={s.spEmptyText}>
                           {assessments.length} past {assessments.length === 1 ? "entry" : "entries"} hidden — click "Show history" to view.
@@ -2602,14 +2793,67 @@ export default function CounselorDashboard() {
                       ) : assessments.map(a => (
                         <div key={a._id} style={s.spRow}>
                           <div>
-                            <div style={{ fontSize:"13px", fontWeight:700, color:"#2D3047" }}>{fmtDate(a.createdAt)}</div>
+                            <div style={{ fontSize:"13px", fontWeight:700, color:"#2D3047" }}>
+                              {fmtDate(a.createdAt)}
+                              {a.phq9Item9Flag && (
+                                <span style={{ marginLeft:"8px", fontSize:"10px", fontWeight:700, color:"#F87171", background:"#FFF0EE", padding:"2px 7px", borderRadius:"99px" }}>
+                                  🚩 Safety flag
+                                </span>
+                              )}
+                            </div>
                             <div style={{ fontSize:"11px", color:"#A8AECB" }}>
-                              PHQ-9: {a.phq9Score} ({a.phq9Severity}) · GAD-7: {a.gad7Score} ({a.gad7Severity})
+                              PHQ-9: {a.phq9Score} ({CLINICAL_LABEL[a.phq9Severity] || a.phq9Severity}) · GAD-7: {a.gad7Score} ({CLINICAL_LABEL[a.gad7Severity] || a.gad7Severity})
                             </div>
                           </div>
                           <span style={{ ...s.pill, fontSize:"11px", background:`${SEV_COLOR[a.severity]}18`, color: SEV_COLOR[a.severity], fontWeight:700 }}>
                             {a.severity} · {a.score}
                           </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Progress timeline — assessment progress alongside counseling/intervention history */}
+                  <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:"10px" }}>
+                    <div style={{ ...s.spSectionTitle, marginBottom:0 }}>Progress Timeline ({timelineItems.length})</div>
+                    {timelineItems.length > 0 && (
+                      <button onClick={() => setShowProgressTimeline(v => !v)} style={s.spToggleBtn}>
+                        {showProgressTimeline ? "Hide history ▲" : "Show history ▼"}
+                      </button>
+                    )}
+                  </div>
+                  {timelineItems.length === 0 ? (
+                    <p style={s.spEmptyText}>No assessment or counseling activity yet.</p>
+                  ) : !showProgressTimeline ? (
+                    <p style={{ ...s.spEmptyText, marginBottom:"20px" }}>
+                      {timelineItems.length} past {timelineItems.length === 1 ? "entry" : "entries"} hidden — click "Show history" to view.
+                    </p>
+                  ) : (
+                    <div style={{ marginBottom:"20px" }}>
+                      {timelineItems.map((item, i) => item.type === "assessment" ? (
+                        <div key={`a-${item.data._id}`} style={s.timelineItem}>
+                          <div style={{ ...s.timelineDot, background:`${SEV_COLOR[item.data.severity]}18` }}>🧠</div>
+                          <div>
+                            <div style={{ fontSize:"12.5px", fontWeight:700, color:"#2D3047" }}>
+                              Assessment · PHQ-9 {item.data.phq9Score}, GAD-7 {item.data.gad7Score}
+                              {item.data.phq9Item9Flag && <span style={{ marginLeft:"6px", color:"#F87171" }}>🚩</span>}
+                            </div>
+                            <div style={{ fontSize:"10.5px", color:"#A8AECB" }}>{fmtDate(item.date)}</div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div key={`n-${item.data._id}`} style={s.timelineItem}>
+                          <div style={{ ...s.timelineDot, background:`${CASE_STATUS[item.data.caseStatus || "ACTIVE"].color}18` }}>💬</div>
+                          <div>
+                            <div style={{ fontSize:"12.5px", fontWeight:700, color:"#2D3047" }}>
+                              Counseling note — {CASE_STATUS[item.data.caseStatus || "ACTIVE"].label}
+                            </div>
+                            <div style={{ fontSize:"12px", color:"#2D3047", marginTop:"2px" }}>{item.data.text}</div>
+                            {item.data.interventions && (
+                              <div style={{ fontSize:"11.5px", color:"#5B6BD8", marginTop:"2px" }}><strong>Interventions:</strong> {item.data.interventions}</div>
+                            )}
+                            <div style={{ fontSize:"10.5px", color:"#A8AECB", marginTop:"2px" }}>{fmtDate(item.date)}</div>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -3321,6 +3565,54 @@ const s = {
     fontSize: "15px", fontWeight: "700", cursor: "pointer",
     fontFamily: "'Poppins',sans-serif",
     boxShadow: "0 4px 14px rgba(91,107,216,0.35)",
+  },
+  safetyBanner: {
+    background: "#FFF0EE", border: "1.5px solid rgba(248,113,113,0.35)",
+    color: "#B91C1C", borderRadius: "10px", padding: "10px 14px",
+    fontSize: "12.5px", lineHeight: 1.5, marginBottom: "14px",
+  },
+  spActionBtnOutline: {
+    background: "#fff", color: "#5B6BD8", border: "1.5px solid #5B6BD8",
+    borderRadius: "10px", padding: "8px 14px", fontSize: "12.5px", fontWeight: 700,
+    cursor: "pointer", fontFamily: "'Poppins',sans-serif",
+  },
+  spActionBtnSolid: {
+    background: "linear-gradient(135deg,#5B6BD8,#7C6FCD)", color: "#fff", border: "none",
+    borderRadius: "10px", padding: "8px 16px", fontSize: "12.5px", fontWeight: 700,
+    cursor: "pointer", fontFamily: "'Poppins',sans-serif",
+  },
+  spActionBtnGhost: {
+    background: "#F3F4F8", color: "#7B7F9E", border: "1.5px solid #E5E7EB",
+    borderRadius: "10px", padding: "8px 16px", fontSize: "12.5px", fontWeight: 600,
+    cursor: "pointer", fontFamily: "'Poppins',sans-serif",
+  },
+  spResolveConfirm: {
+    background: "#F8F9FC", border: "1px solid #EEF0F6", borderRadius: "10px",
+    padding: "10px", marginBottom: "20px",
+  },
+  compareGrid: {
+    display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px",
+    marginBottom: "14px",
+  },
+  compareCol: {
+    background: "#F8F9FC", border: "1px solid #EEF0F6", borderRadius: "10px",
+    padding: "10px",
+  },
+  compareLabel: {
+    fontSize: "10.5px", fontWeight: 700, color: "#A8AECB",
+    textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: "4px",
+  },
+  compareDate: { fontSize: "11px", color: "#7B7F9E", marginBottom: "6px" },
+  compareRow: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "3px" },
+  compareMetric: { fontSize: "11.5px", color: "#7B7F9E" },
+  compareEmpty: { fontSize: "12px", color: "#C5C9DD" },
+  timelineItem: {
+    display: "flex", gap: "10px", padding: "10px 0",
+    borderBottom: "1px solid #F0F2F8",
+  },
+  timelineDot: {
+    width: "26px", height: "26px", borderRadius: "50%", flexShrink: 0,
+    display: "flex", alignItems: "center", justifyContent: "center", fontSize: "13px",
   },
 
   /* ── Overview date filter ── */
