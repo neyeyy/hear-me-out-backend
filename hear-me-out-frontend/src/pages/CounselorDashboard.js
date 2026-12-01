@@ -57,7 +57,8 @@ const CLINICAL_COLOR = {
    and a hover crosshair + caption for the exact value per entry. */
 function TrendChart({ points, color, pointLabels = false, yLabel, showAverage = true }) {
   const [hoverIdx, setHoverIdx] = useState(null);
-  if (!points || points.length < 2) return null;
+  points = (points || []).filter(p => Number.isFinite(p.y));
+  if (points.length < 2) return null;
 
   const height = pointLabels ? 150 : 130;
   const padX = 16, padT = pointLabels ? 28 : 18, padB = 18;
@@ -2452,12 +2453,14 @@ export default function CounselorDashboard() {
 
         const assessmentsAsc = [...assessments].reverse(); // oldest-first, for charts
 
-        const phq9Points = assessmentsAsc.map(a => ({
+        // Assessments taken before the PHQ-9/GAD-7 split existed only have
+        // the old combined score — skip those here rather than charting NaN.
+        const phq9Points = assessmentsAsc.filter(a => Number.isFinite(a.phq9Score)).map(a => ({
           x: new Date(a.createdAt), y: a.phq9Score,
           label: `PHQ-9: ${a.phq9Score} (${CLINICAL_LABEL[a.phq9Severity] || a.phq9Severity})`,
           color: a.phq9Item9Flag ? "#F87171" : undefined,
         }));
-        const gad7Points = assessmentsAsc.map(a => ({
+        const gad7Points = assessmentsAsc.filter(a => Number.isFinite(a.gad7Score)).map(a => ({
           x: new Date(a.createdAt), y: a.gad7Score,
           label: `GAD-7: ${a.gad7Score} (${CLINICAL_LABEL[a.gad7Severity] || a.gad7Severity})`,
         }));
@@ -2520,8 +2523,8 @@ export default function CounselorDashboard() {
                     </div>
                     {currentAssessment && (
                       <>
-                        <div style={{ ...s.pill, background:"#EEF0FD", color:"#5B6BD8", fontWeight:700 }}>PHQ-9: {currentAssessment.phq9Score}</div>
-                        <div style={{ ...s.pill, background:"#F3EEFD", color:"#7C6FCD", fontWeight:700 }}>GAD-7: {currentAssessment.gad7Score}</div>
+                        <div style={{ ...s.pill, background:"#EEF0FD", color:"#5B6BD8", fontWeight:700 }}>PHQ-9: {Number.isFinite(currentAssessment.phq9Score) ? currentAssessment.phq9Score : "—"}</div>
+                        <div style={{ ...s.pill, background:"#F3EEFD", color:"#7C6FCD", fontWeight:700 }}>GAD-7: {Number.isFinite(currentAssessment.gad7Score) ? currentAssessment.gad7Score : "—"}</div>
                       </>
                     )}
                     <div style={{ ...s.pill, background:"#F0F2F8", color:"#7B7F9E", fontWeight:700 }}>
@@ -2744,9 +2747,9 @@ export default function CounselorDashboard() {
                                 <div style={s.compareDate}>{fmtDay(a.createdAt)}</div>
                                 <div style={s.compareRow}>
                                   <span style={s.compareMetric}>PHQ-9</span>
-                                  <span style={{ fontSize:"12px", fontWeight:700, color: CLINICAL_COLOR[a.phq9Severity] }}>
-                                    {a.phq9Score}
-                                    {prev && a.phq9Score !== prev.phq9Score && (
+                                  <span style={{ fontSize:"12px", fontWeight:700, color: CLINICAL_COLOR[a.phq9Severity] || "#C5C9DD" }}>
+                                    {Number.isFinite(a.phq9Score) ? a.phq9Score : "—"}
+                                    {prev && Number.isFinite(a.phq9Score) && Number.isFinite(prev.phq9Score) && a.phq9Score !== prev.phq9Score && (
                                       <span style={{ marginLeft:"4px", color: a.phq9Score > prev.phq9Score ? "#F87171" : "#38C9B8" }}>
                                         {a.phq9Score > prev.phq9Score ? "▲" : "▼"}
                                       </span>
@@ -2755,9 +2758,9 @@ export default function CounselorDashboard() {
                                 </div>
                                 <div style={s.compareRow}>
                                   <span style={s.compareMetric}>GAD-7</span>
-                                  <span style={{ fontSize:"12px", fontWeight:700, color: CLINICAL_COLOR[a.gad7Severity] }}>
-                                    {a.gad7Score}
-                                    {prev && a.gad7Score !== prev.gad7Score && (
+                                  <span style={{ fontSize:"12px", fontWeight:700, color: CLINICAL_COLOR[a.gad7Severity] || "#C5C9DD" }}>
+                                    {Number.isFinite(a.gad7Score) ? a.gad7Score : "—"}
+                                    {prev && Number.isFinite(a.gad7Score) && Number.isFinite(prev.gad7Score) && a.gad7Score !== prev.gad7Score && (
                                       <span style={{ marginLeft:"4px", color: a.gad7Score > prev.gad7Score ? "#F87171" : "#38C9B8" }}>
                                         {a.gad7Score > prev.gad7Score ? "▲" : "▼"}
                                       </span>
@@ -2802,7 +2805,7 @@ export default function CounselorDashboard() {
                               )}
                             </div>
                             <div style={{ fontSize:"11px", color:"#A8AECB" }}>
-                              PHQ-9: {a.phq9Score} ({CLINICAL_LABEL[a.phq9Severity] || a.phq9Severity}) · GAD-7: {a.gad7Score} ({CLINICAL_LABEL[a.gad7Severity] || a.gad7Severity})
+                              PHQ-9: {Number.isFinite(a.phq9Score) ? a.phq9Score : "—"} ({CLINICAL_LABEL[a.phq9Severity] || a.phq9Severity || "n/a"}) · GAD-7: {Number.isFinite(a.gad7Score) ? a.gad7Score : "—"} ({CLINICAL_LABEL[a.gad7Severity] || a.gad7Severity || "n/a"})
                             </div>
                           </div>
                           <span style={{ ...s.pill, fontSize:"11px", background:`${SEV_COLOR[a.severity]}18`, color: SEV_COLOR[a.severity], fontWeight:700 }}>
@@ -2835,7 +2838,7 @@ export default function CounselorDashboard() {
                           <div style={{ ...s.timelineDot, background:`${SEV_COLOR[item.data.severity]}18` }}>🧠</div>
                           <div>
                             <div style={{ fontSize:"12.5px", fontWeight:700, color:"#2D3047" }}>
-                              Assessment · PHQ-9 {item.data.phq9Score}, GAD-7 {item.data.gad7Score}
+                              Assessment · PHQ-9 {Number.isFinite(item.data.phq9Score) ? item.data.phq9Score : "—"}, GAD-7 {Number.isFinite(item.data.gad7Score) ? item.data.gad7Score : "—"}
                               {item.data.phq9Item9Flag && <span style={{ marginLeft:"6px", color:"#F87171" }}>🚩</span>}
                             </div>
                             <div style={{ fontSize:"10.5px", color:"#A8AECB" }}>{fmtDate(item.date)}</div>
@@ -3541,6 +3544,7 @@ const s = {
     background: "none", border: "none", color: "#5B6BD8",
     fontWeight: 700, fontSize: "11px", cursor: "pointer",
     fontFamily: "'Poppins',sans-serif", padding: 0,
+    flexShrink: 0, whiteSpace: "nowrap",
   },
   spNoteInput: {
     flex: 1, padding: "8px 10px",
