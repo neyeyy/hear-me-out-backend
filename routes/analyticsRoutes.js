@@ -226,20 +226,33 @@ router.get("/comparison", authMiddleware, async (req, res) => {
       caseStatusNow[n.caseStatus] = (caseStatusNow[n.caseStatus] || 0) + 1;
     });
 
-    /* 4. Appointment / counseling-session trend */
+    /* 4. Appointment / counseling-session trend.
+       "booked" is bucketed by when the appointment was created, but an
+       appointment can be booked in one period and only resolved (done/missed/
+       cancelled) in a later one — so each outcome is bucketed by the date
+       that outcome actually happened, not the booking date. That means every
+       appointment ever made has to be scanned, not just ones created within
+       the two windows being compared. */
     const apptBucket = () => ({ booked: 0, done: 0, missed: 0, cancelled: 0 });
     const appointmentTrend = { current: apptBucket(), previous: apptBucket() };
-    const apptsInRange = await Appointment.find(
-      { createdAt: { $gte: previousFrom, $lte: currentTo } },
-      "status createdAt"
+    const allAppts = await Appointment.find(
+      {},
+      "status createdAt updatedAt missedAt cancelledAt"
     );
-    apptsInRange.forEach(a => {
-      const bucket = bucketFor(a.createdAt);
-      if (!bucket) return;
-      appointmentTrend[bucket].booked += 1;
-      if (a.status === "DONE") appointmentTrend[bucket].done += 1;
-      else if (a.status === "MISSED") appointmentTrend[bucket].missed += 1;
-      else if (a.status === "CANCELLED") appointmentTrend[bucket].cancelled += 1;
+    allAppts.forEach(a => {
+      const bookedBucket = bucketFor(a.createdAt);
+      if (bookedBucket) appointmentTrend[bookedBucket].booked += 1;
+
+      if (a.status === "DONE") {
+        const doneBucket = bucketFor(a.updatedAt);
+        if (doneBucket) appointmentTrend[doneBucket].done += 1;
+      } else if (a.status === "MISSED") {
+        const missedBucket = bucketFor(a.missedAt || a.updatedAt);
+        if (missedBucket) appointmentTrend[missedBucket].missed += 1;
+      } else if (a.status === "CANCELLED") {
+        const cancelledBucket = bucketFor(a.cancelledAt || a.updatedAt);
+        if (cancelledBucket) appointmentTrend[cancelledBucket].cancelled += 1;
+      }
     });
 
     res.json({
