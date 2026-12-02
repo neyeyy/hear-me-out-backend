@@ -86,6 +86,8 @@ router.get("/dashboard", async (req, res) => {
    every actual judgment call.
    GET /api/analytics/comparison?period=all|week|month|year (default month)
    GET /api/analytics/comparison?period=custom&from=YYYY-MM-DD&to=YYYY-MM-DD
+     &compareFrom=YYYY-MM-DD&compareTo=YYYY-MM-DD (optional — adds a comparison
+     against that second range; omitted means totals only, no comparison)
 ─────────────────────────────────────────────────────────────── */
 function startOfWeek(d) {
   const x = new Date(d);
@@ -124,10 +126,22 @@ router.get("/comparison", authMiddleware, async (req, res) => {
       currentFrom = new Date(customFrom); currentFrom.setUTCHours(0, 0, 0, 0);
       currentTo   = new Date(customTo);   currentTo.setUTCHours(23, 59, 59, 999);
       if (currentTo > now) currentTo = now;
-      // "Previous" is the immediately preceding stretch of the same length,
-      // same convention as the fixed week/month/year periods below.
-      previousTo   = currentFrom;
-      previousFrom = new Date(currentFrom.getTime() - (currentTo.getTime() - currentFrom.getTime()));
+
+      // Unlike the fixed periods, a custom range never guesses what
+      // "previous" should mean — a counselor picking an arbitrary window
+      // has no natural prior stretch to diff against. Only compareFrom/
+      // compareTo (a second range the counselor picks explicitly) turns on
+      // a comparison; otherwise this just reports totals for the one range.
+      const compareFrom = req.query.compareFrom ? new Date(req.query.compareFrom) : null;
+      const compareTo   = req.query.compareTo   ? new Date(req.query.compareTo)   : null;
+      const hasValidCompareRange = compareFrom && compareTo && !isNaN(compareFrom) && !isNaN(compareTo) && compareFrom <= compareTo;
+      if (hasValidCompareRange) {
+        previousFrom = compareFrom; previousFrom.setUTCHours(0, 0, 0, 0);
+        previousTo   = compareTo;   previousTo.setUTCHours(23, 59, 59, 999);
+      } else {
+        previousFrom = new Date(0);
+        previousTo   = new Date(0);
+      }
     } else if (period === "all") {
       // No prior stretch to compare an all-time total against — "previous"
       // is left as an empty window so every delta reads as a flat total.
