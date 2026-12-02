@@ -126,6 +126,9 @@ router.get("/comparison", authMiddleware, async (req, res) => {
       currentFrom = new Date(customFrom); currentFrom.setUTCHours(0, 0, 0, 0);
       currentTo   = new Date(customTo);   currentTo.setUTCHours(23, 59, 59, 999);
       if (currentTo > now) currentTo = now;
+      // A future "from" date (nothing to report yet) would otherwise clamp
+      // currentTo below currentFrom, producing a reversed range.
+      if (currentFrom > currentTo) currentFrom = currentTo;
 
       // Unlike the fixed periods, a custom range never guesses what
       // "previous" should mean — a counselor picking an arbitrary window

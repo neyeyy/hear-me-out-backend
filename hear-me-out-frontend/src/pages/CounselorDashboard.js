@@ -309,6 +309,8 @@ export default function CounselorDashboard() {
   const [anFilterDay,    setAnFilterDay]    = useState(() => new Date().toISOString().slice(0, 10));
   const [anFilterMonth,  setAnFilterMonth]  = useState(() => new Date().toISOString().slice(0, 7));
   const [anFilterYear,   setAnFilterYear]   = useState(() => String(new Date().getFullYear()));
+  const [anFilterFrom,   setAnFilterFrom]   = useState("");
+  const [anFilterTo,     setAnFilterTo]     = useState("");
   const [comparison,        setComparison]        = useState(null);
   const [comparisonLoading, setComparisonLoading] = useState(false);
   const comparisonLoadedRef = useRef(false);
@@ -509,8 +511,10 @@ export default function CounselorDashboard() {
       fetchComparison("custom", { from: `${anFilterMonth}-01`, to: `${anFilterMonth}-${String(lastDay).padStart(2, "0")}` });
     } else if (anFilterMode === "year" && anFilterYear) {
       fetchComparison("custom", { from: `${anFilterYear}-01-01`, to: `${anFilterYear}-12-31` });
+    } else if (anFilterMode === "custom" && anFilterFrom && anFilterTo) {
+      fetchComparison("custom", { from: anFilterFrom, to: anFilterTo });
     }
-  }, [anFilterMode, anFilterDay, anFilterMonth, anFilterYear]); // eslint-disable-line
+  }, [anFilterMode, anFilterDay, anFilterMonth, anFilterYear, anFilterFrom, anFilterTo]); // eslint-disable-line
 
   // Pop a toast in the corner for ~5s, restarting the timer if another arrives
   const showToast = useCallback((text) => {
@@ -1905,11 +1909,17 @@ export default function CounselorDashboard() {
                 </div>
               );
 
+              // Clicking "Custom" doesn't fetch anything until both dates
+              // are picked — without this guard the cards would keep
+              // showing whatever period was selected before.
+              const customIncomplete = anFilterMode === "custom" && (!anFilterFrom || !anFilterTo);
+
               return (
                 <>
                   {/* Same filter as the Overview tab — scopes every card
-                      below to a day, month, or year (or all time); just
-                      totals, no period-over-period comparing. */}
+                      below to a day, month, or year (or all time, or a
+                      custom date-to-date range); just totals, no
+                      period-over-period comparing. */}
                   <div style={s.ovFilterBar}>
                     <div style={s.ovFilterModeGroup}>
                       {[
@@ -1926,6 +1936,12 @@ export default function CounselorDashboard() {
                           {m.label}
                         </button>
                       ))}
+                      <button
+                        onClick={() => setAnFilterMode("custom")}
+                        style={{ ...s.ovFilterModeBtn, ...(anFilterMode === "custom" ? s.ovFilterModeBtnActive : {}) }}
+                      >
+                        📅 Custom
+                      </button>
                     </div>
                     {anFilterMode === "day" && (
                       <input type="date" value={anFilterDay} onChange={e => setAnFilterDay(e.target.value)} style={s.ovFilterInput} />
@@ -1942,14 +1958,43 @@ export default function CounselorDashboard() {
                         style={{ ...s.ovFilterInput, width: "90px" }}
                       />
                     )}
-                    {!comparisonLoading && comparison && (
+                    {anFilterMode === "custom" && (
+                      <div style={{ display:"flex", alignItems:"center", gap:"6px" }}>
+                        <input
+                          type="date"
+                          value={anFilterFrom}
+                          max={anFilterTo || undefined}
+                          onChange={e => setAnFilterFrom(e.target.value)}
+                          style={s.ovFilterInput}
+                        />
+                        <span style={{ fontSize:"12px", color:"#A8AECB" }}>to</span>
+                        <input
+                          type="date"
+                          value={anFilterTo}
+                          min={anFilterFrom || undefined}
+                          onChange={e => setAnFilterTo(e.target.value)}
+                          style={s.ovFilterInput}
+                        />
+                      </div>
+                    )}
+                    {!comparisonLoading && comparison && !customIncomplete && (
                       <span style={{ fontSize:"11.5px", color:"#A8AECB" }}>
                         {anFilterMode === "all" ? "All-time totals" : <>Totals for {fmtRange(comparison.currentRange)}</>}
                       </span>
                     )}
+                    {customIncomplete && (
+                      <span style={{ fontSize:"11.5px", color:"#A8AECB" }}>Pick a start and end date</span>
+                    )}
                   </div>
 
-                  {comparisonLoading || !comparison ? (
+                  {customIncomplete ? (
+                    <div style={{ ...s.card, marginBottom:"20px" }}>
+                      <div style={s.emptyBox}>
+                        <span style={{ fontSize:"32px" }}>📅</span>
+                        <p style={s.emptyText}>Pick a start and end date above to see totals for that range.</p>
+                      </div>
+                    </div>
+                  ) : comparisonLoading || !comparison ? (
                     <div style={{ ...s.card, marginBottom:"20px" }}>
                       <div style={s.emptyBox}>
                         <span style={{ fontSize:"32px" }}>📊</span>
