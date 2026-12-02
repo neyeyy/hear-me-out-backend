@@ -116,8 +116,13 @@ router.get("/comparison", authMiddleware, async (req, res) => {
 
     let currentFrom, currentTo, previousFrom, previousTo;
     if (period === "custom") {
-      currentFrom = new Date(customFrom); currentFrom.setHours(0, 0, 0, 0);
-      currentTo   = new Date(customTo);   currentTo.setHours(23, 59, 59, 999);
+      // req.query.from/to are plain "YYYY-MM-DD" strings, which Date parses
+      // as UTC midnight — so the day boundaries have to be set in UTC too
+      // (setUTCHours, not setHours). Using local-time setters here would
+      // shift the window by the server's UTC offset, silently clipping a
+      // day's worth of records off one end.
+      currentFrom = new Date(customFrom); currentFrom.setUTCHours(0, 0, 0, 0);
+      currentTo   = new Date(customTo);   currentTo.setUTCHours(23, 59, 59, 999);
       if (currentTo > now) currentTo = now;
       // "Previous" is the immediately preceding stretch of the same length,
       // same convention as the fixed week/month/year periods below.
