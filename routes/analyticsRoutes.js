@@ -84,7 +84,8 @@ router.get("/dashboard", async (req, res) => {
    any kind. Everything here is a count, a percentage, or a simple
    score-vs-previous-score direction check; the Guidance Office makes
    every actual judgment call.
-   GET /api/analytics/comparison?period=week|month|year (default month)
+   GET /api/analytics/comparison?period=all|week|month|year (default month)
+   GET /api/analytics/comparison?period=custom&from=YYYY-MM-DD&to=YYYY-MM-DD
 ─────────────────────────────────────────────────────────────── */
 function startOfWeek(d) {
   const x = new Date(d);
@@ -98,30 +99,53 @@ function startOfYear(d)  { return new Date(d.getFullYear(), 0, 1); }
 
 router.get("/comparison", authMiddleware, async (req, res) => {
   try {
-    const period = ["all", "week", "month", "year"].includes(req.query.period) ? req.query.period : "month";
+    // A custom range needs valid from/to query dates to count as "custom" —
+    // anything else (missing, unparsable, or from-after-to) falls back to month.
+    const customFrom = req.query.from ? new Date(req.query.from) : null;
+    const customTo   = req.query.to   ? new Date(req.query.to)   : null;
+    const hasValidCustomRange =
+      req.query.period === "custom" &&
+      customFrom && customTo &&
+      !isNaN(customFrom) && !isNaN(customTo) &&
+      customFrom <= customTo;
+
+    const period = hasValidCustomRange
+      ? "custom"
+      : (["all", "week", "month", "year"].includes(req.query.period) ? req.query.period : "month");
     const now = new Date();
 
-    let currentFrom, previousFrom, previousTo;
-    if (period === "all") {
+    let currentFrom, currentTo, previousFrom, previousTo;
+    if (period === "custom") {
+      currentFrom = new Date(customFrom); currentFrom.setHours(0, 0, 0, 0);
+      currentTo   = new Date(customTo);   currentTo.setHours(23, 59, 59, 999);
+      if (currentTo > now) currentTo = now;
+      // "Previous" is the immediately preceding stretch of the same length,
+      // same convention as the fixed week/month/year periods below.
+      previousTo   = currentFrom;
+      previousFrom = new Date(currentFrom.getTime() - (currentTo.getTime() - currentFrom.getTime()));
+    } else if (period === "all") {
       // No prior stretch to compare an all-time total against — "previous"
       // is left as an empty window so every delta reads as a flat total.
       currentFrom  = new Date(0);
+      currentTo    = now;
       previousFrom = new Date(0);
       previousTo   = new Date(0);
     } else if (period === "week") {
       currentFrom = startOfWeek(now);
+      currentTo   = now;
       previousTo  = currentFrom;
       previousFrom = new Date(currentFrom); previousFrom.setDate(previousFrom.getDate() - 7);
     } else if (period === "year") {
       currentFrom  = startOfYear(now);
+      currentTo    = now;
       previousTo   = currentFrom;
       previousFrom = new Date(currentFrom.getFullYear() - 1, 0, 1);
     } else {
       currentFrom  = startOfMonth(now);
+      currentTo    = now;
       previousTo   = currentFrom;
       previousFrom = new Date(currentFrom.getFullYear(), currentFrom.getMonth() - 1, 1);
     }
-    const currentTo = now;
 
     // current = [currentFrom, currentTo] inclusive "now"; previous = [previousFrom, previousTo) — the matching prior stretch of the same length.
     function bucketFor(date) {

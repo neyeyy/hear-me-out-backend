@@ -304,6 +304,8 @@ export default function CounselorDashboard() {
   const [apptList,       setApptList]     = useState([]);
   const [analytics,      setAnalytics]    = useState(null);
   const [cmpPeriod,         setCmpPeriod]         = useState("month");
+  const [cmpCustomFrom,     setCmpCustomFrom]     = useState("");
+  const [cmpCustomTo,       setCmpCustomTo]       = useState("");
   const [comparison,        setComparison]        = useState(null);
   const [comparisonLoading, setComparisonLoading] = useState(false);
   const comparisonLoadedRef = useRef(false);
@@ -463,10 +465,13 @@ export default function CounselorDashboard() {
     } catch (e) { console.log(e); }
   };
 
-  const fetchComparison = async (period) => {
+  const fetchComparison = async (period, customRange) => {
     setComparisonLoading(true);
     try {
-      const res = await API.get(`/analytics/comparison?period=${period}`);
+      const qs = period === "custom" && customRange
+        ? `period=custom&from=${customRange.from}&to=${customRange.to}`
+        : `period=${period}`;
+      const res = await API.get(`/analytics/comparison?${qs}`);
       setComparison(res.data);
     } catch (e) { console.log(e); }
     finally { setComparisonLoading(false); }
@@ -489,8 +494,15 @@ export default function CounselorDashboard() {
     }
   }, [tab]); // eslint-disable-line
   useEffect(() => {
-    if (comparisonLoadedRef.current) fetchComparison(cmpPeriod);
-  }, [cmpPeriod]); // eslint-disable-line
+    if (!comparisonLoadedRef.current) return;
+    if (cmpPeriod === "custom") {
+      // Wait for both ends of the range before asking the backend — an
+      // incomplete range isn't a valid comparison window yet.
+      if (cmpCustomFrom && cmpCustomTo) fetchComparison("custom", { from: cmpCustomFrom, to: cmpCustomTo });
+      return;
+    }
+    fetchComparison(cmpPeriod);
+  }, [cmpPeriod, cmpCustomFrom, cmpCustomTo]); // eslint-disable-line
 
   // Pop a toast in the corner for ~5s, restarting the timer if another arrives
   const showToast = useCallback((text) => {
@@ -1865,9 +1877,10 @@ export default function CounselorDashboard() {
                 every judgment call stays with the Guidance Office. One
                 shared filter drives every category card below it. */}
             {(() => {
-              const PERIOD_LABEL = { all: "All Time", week: "Week", month: "Month", year: "Year" };
+              const PERIOD_LABEL = { all: "All Time", week: "Week", month: "Month", year: "Year", custom: "Custom Range" };
               const fmtRange = (r) => r ? `${new Date(r.from).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})} – ${new Date(r.to).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}` : "";
               const showDelta = cmpPeriod !== "all";
+              const vsLabel = cmpPeriod === "custom" ? "the previous period" : `last ${PERIOD_LABEL[cmpPeriod].toLowerCase()}`;
 
               const Delta = ({ current, previous, goodDirection = "down" }) => {
                 const diff = current - previous;
@@ -1877,7 +1890,7 @@ export default function CounselorDashboard() {
                 const color = isGood ? "#38C9B8" : "#F87171";
                 return (
                   <span style={{ fontSize:"12px", fontWeight:700, color }}>
-                    {diff > 0 ? "▲" : "▼"} {Math.abs(pct)}% vs last {PERIOD_LABEL[cmpPeriod].toLowerCase()}
+                    {diff > 0 ? "▲" : "▼"} {Math.abs(pct)}% vs {vsLabel}
                   </span>
                 );
               };
@@ -1922,13 +1935,41 @@ export default function CounselorDashboard() {
                           {p === "all" ? "All" : `This ${PERIOD_LABEL[p]}`}
                         </button>
                       ))}
+                      <button
+                        onClick={() => setCmpPeriod("custom")}
+                        style={{ ...s.ovFilterModeBtn, ...(cmpPeriod === "custom" ? s.ovFilterModeBtnActive : {}) }}
+                      >
+                        📅 Custom
+                      </button>
                     </div>
+                    {cmpPeriod === "custom" && (
+                      <div style={{ display:"flex", alignItems:"center", gap:"6px" }}>
+                        <input
+                          type="date"
+                          value={cmpCustomFrom}
+                          max={cmpCustomTo || undefined}
+                          onChange={e => setCmpCustomFrom(e.target.value)}
+                          style={s.cmpDateInput}
+                        />
+                        <span style={{ fontSize:"12px", color:"#A8AECB" }}>to</span>
+                        <input
+                          type="date"
+                          value={cmpCustomTo}
+                          min={cmpCustomFrom || undefined}
+                          onChange={e => setCmpCustomTo(e.target.value)}
+                          style={s.cmpDateInput}
+                        />
+                      </div>
+                    )}
                     {!comparisonLoading && comparison && (
                       <span style={{ fontSize:"11.5px", color:"#A8AECB" }}>
                         {cmpPeriod === "all" ? "All-time totals" : (
                           <>Current: {fmtRange(comparison.currentRange)} &nbsp;vs&nbsp; Previous: {fmtRange(comparison.previousRange)}</>
                         )}
                       </span>
+                    )}
+                    {cmpPeriod === "custom" && (!cmpCustomFrom || !cmpCustomTo) && (
+                      <span style={{ fontSize:"11.5px", color:"#A8AECB" }}>Pick a start and end date</span>
                     )}
                   </div>
 
@@ -3972,6 +4013,11 @@ const s = {
   },
   cmpTileLabel: {
     fontSize: "12.5px", color: "#7B7F9E", fontWeight: "600", fontFamily: "'Poppins',sans-serif",
+  },
+  cmpDateInput: {
+    fontSize: "12.5px", fontFamily: "'Poppins',sans-serif", color: "#2D3047",
+    border: "1.5px solid #E8EAF6", borderRadius: "8px", padding: "5px 8px",
+    background: "#fff", cursor: "pointer",
   },
 
   /* ── Overview date filter ── */
