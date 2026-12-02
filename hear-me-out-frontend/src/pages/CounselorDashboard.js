@@ -3018,9 +3018,11 @@ export default function CounselorDashboard() {
                             <span style={{ ...s.pill, fontSize:"10px", background:`${CASE_STATUS[n.caseStatus || "ACTIVE"].color}18`, color:CASE_STATUS[n.caseStatus || "ACTIVE"].color, fontWeight:700 }}>
                               {CASE_STATUS[n.caseStatus || "ACTIVE"].label}
                             </span>
-                            {(n.concerns || []).map(c => (
+                            {n.concerns && n.concerns.length > 0 ? n.concerns.map(c => (
                               <span key={c} style={{ ...s.pill, fontSize:"10px", background:"#F0F2F8", color:"#7B7F9E" }}>{c}</span>
-                            ))}
+                            )) : (
+                              <span style={{ ...s.pill, fontSize:"10px", background:"#F8F9FB", color:"#C3C7D9", fontStyle:"italic" }}>No concern logged</span>
+                            )}
                           </div>
                           <div style={{ fontSize:"12.5px", color:"#2D3047" }}>{n.text}</div>
                           {n.interventions && (
