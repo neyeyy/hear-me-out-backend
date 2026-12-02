@@ -687,11 +687,14 @@ exports.updateAppointmentStatus = async (req, res) => {
     // Only the schedule itself moving is worth a chat confirmation — a plain
     // status flip (e.g. marking DONE) doesn't need one.
     if (update.scheduleDate) {
+      const wasConfirmedNow = existingAppt.status === "AWAITING_CONFIRMATION" && update.status === "PENDING";
       const roomId = String(appointment.studentId);
       const notice = await Message.create({
         roomId,
         senderId: "system",
-        message: `📅 The counselor rescheduled your appointment to ${formatApptDateTime(appointment.scheduleDate)}.`,
+        message: wasConfirmedNow
+          ? `✅ Your appointment has been confirmed for ${formatApptDateTime(appointment.scheduleDate)}.`
+          : `📅 The counselor rescheduled your appointment to ${formatApptDateTime(appointment.scheduleDate)}.`,
         seen: false,
       });
       io?.to(roomId).emit("receiveMessage", notice);
