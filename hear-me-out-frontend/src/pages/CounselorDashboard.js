@@ -928,7 +928,12 @@ export default function CounselorDashboard() {
     try {
       setRescheduling(true);
       const dt = new Date(`${rescheduleDate}T${rescheduleTime}:00`);
-      const res = await API.patch(`/appointments/${rescheduleAppt._id}`, { scheduleDate: dt });
+      // Picking a time for a still-unconfirmed request also confirms it —
+      // the counselor actively setting its slot is itself the approval.
+      const body = rescheduleAppt.status === "AWAITING_CONFIRMATION"
+        ? { scheduleDate: dt, status: "PENDING" }
+        : { scheduleDate: dt };
+      const res = await API.patch(`/appointments/${rescheduleAppt._id}`, body);
       if (!res.data.success) { setRescheduleErr(res.data.message || "Failed to reschedule."); return; }
       setRescheduleAppt(null);
       fetchAppointments();
@@ -2615,6 +2620,43 @@ export default function CounselorDashboard() {
                         <span style={s.modalInfoValue}>
                           {new Date(rescheduleAppt.scheduleDate).toLocaleString("en-US",{ dateStyle:"medium", timeStyle:"short" })}
                         </span>
+                      </div>
+                    )}
+                    {rescheduleAppt.status === "AWAITING_CONFIRMATION" && (
+                      <div style={{ background:"#FFF8EC", border:"1.5px solid rgba(249,167,43,0.3)", borderRadius:"10px", padding:"10px 12px", margin:"10px 0" }}>
+                        <div style={{ fontSize:"12.5px", fontWeight:700, color:"#F9A72B", marginBottom:"8px" }}>🕓 Awaiting your confirmation</div>
+                        <div style={{ display:"flex", gap:"8px", flexWrap:"wrap" }}>
+                          <button
+                            onClick={() => { confirmApptRequest(rescheduleAppt._id); setRescheduleAppt(null); }}
+                            style={{ ...s.spActionBtnSolid, padding:"6px 14px", fontSize:"12px" }}
+                          >
+                            ✅ Confirm
+                          </button>
+                          <button
+                            onClick={() => setDecliningApptId(decliningApptId === rescheduleAppt._id ? null : rescheduleAppt._id)}
+                            style={{ ...s.spActionBtnOutline, padding:"6px 14px", fontSize:"12px" }}
+                          >
+                            Decline
+                          </button>
+                        </div>
+                        {decliningApptId === rescheduleAppt._id && (
+                          <div style={{ marginTop:"10px", display:"flex", gap:"8px", flexWrap:"wrap" }}>
+                            <input
+                              type="text" placeholder="Reason (optional)" value={declineReason}
+                              onChange={e => setDeclineReason(e.target.value)}
+                              style={{ ...s.ovFilterInput, flex:"1 1 160px" }}
+                            />
+                            <button
+                              onClick={() => { declineApptRequest(rescheduleAppt._id); setRescheduleAppt(null); }}
+                              style={{ ...s.spActionBtnSolid, background:"#F87171", padding:"6px 14px", fontSize:"12px" }}
+                            >
+                              Confirm Decline
+                            </button>
+                          </div>
+                        )}
+                        <div style={{ fontSize:"11px", color:"#A8AECB", marginTop:"8px" }}>
+                          Or set a different date/time below, then Save Schedule to confirm with that new slot.
+                        </div>
                       </div>
                     )}
                     <div style={s.modalGroup}>
