@@ -1,6 +1,7 @@
 const Assessment = require('../models/Assessment');
 const Appointment = require("../models/Appointment");
 const User = require("../models/User");
+const Message = require("../models/Message");
 
 /* ── Scheduling helpers ──────────────────────────────────────
    Office hours: Mon–Sat, 9:00–11:30 and 13:00–15:30 (30-min slots)
@@ -35,7 +36,7 @@ async function countActiveApptsOnDay(date) {
   const dayEnd   = new Date(date); dayEnd.setHours(23, 59, 59, 999);
   return Appointment.countDocuments({
     scheduleDate: { $gte: dayStart, $lte: dayEnd },
-    status: { $in: ['PENDING', 'ONGOING'] },
+    status: { $in: ['AWAITING_CONFIRMATION', 'PENDING', 'ONGOING'] },
   });
 }
 
@@ -74,6 +75,14 @@ const RISK_TIER = {
   moderately_severe: "HIGH", severe: "HIGH",
 };
 
+// Shared "Mon, Jan 5, 2:30 PM" style used by schedule-change chat notices —
+// same format as the one in appointmentController.js.
+function formatApptDateTime(d) {
+  return new Date(d).toLocaleString("en-US", {
+    weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+  });
+}
+
 // A slot must not run into the 12–1 PM lunch break or past the 4 PM close.
 function slotFitsOfficeHours(slot, durationMinutes) {
   const startMin = slot.h * 60 + slot.m;
@@ -91,7 +100,7 @@ async function hasOverlap(candidateStart, durationMinutes) {
 
   const existing = await Appointment.find({
     scheduleDate: { $gte: dayStart, $lte: dayEnd },
-    status: { $in: ['PENDING', 'ONGOING'] },
+    status: { $in: ['AWAITING_CONFIRMATION', 'PENDING', 'ONGOING'] },
   });
   const candidateEnd = new Date(candidateStart.getTime() + durationMinutes * 60000);
 
@@ -151,12 +160,12 @@ async function findNextAvailableSlotToday(durationMinutes = 30) {
 }
 
 // 🔥 AUTO APPOINTMENT FUNCTION
-const createAutoAppointment = async (studentId, severity, source, counselorChoice) => {
+const createAutoAppointment = async (studentId, severity, source, counselorChoice, io) => {
   try {
     // 🚫 Prevent duplicate active appointments
     const existing = await Appointment.findOne({
       studentId,
-      status: { $in: ["PENDING", "ONGOING"] }
+      status: { $in: ["AWAITING_CONFIRMATION", "PENDING", "ONGOING"] }
     });
 
     if (existing) {
@@ -197,9 +206,18 @@ const createAutoAppointment = async (studentId, severity, source, counselorChoic
       counselorName: Appointment.resolveCounselorName(counselorChoice),
       scheduleDate,
       durationMinutes,
-      status: "PENDING",
+      status: "AWAITING_CONFIRMATION",
       source
     });
+
+    const roomId = String(studentId);
+    const notice = await Message.create({
+      roomId,
+      senderId: "system",
+      message: `🕓 Based on your assessment, an appointment request was created for ${formatApptDateTime(scheduleDate)} with ${appointment.counselorName} — waiting for the counselor to confirm.`,
+      seen: false,
+    });
+    if (io) io.to(roomId).emit("receiveMessage", notice);
 
     console.log("✅ Appointment created:", appointment);
 
@@ -254,14 +272,16 @@ exports.createAssessment = async (req, res) => {
     // 🔥 CREATE APPOINTMENT FIRST (IMPORTANT FIX)
     let appointment = null;
 
+    const io = req.app.get('io');
+
     // HIGH/MEDIUM always get scheduled; LOW gets scheduled only if a slot is available
     if (severity === "HIGH" || severity === "MEDIUM") {
       console.log(`🔥 ${severity} severity detected`);
-      appointment = await createAutoAppointment(studentId, severity, "assessment", counselorChoice);
+      appointment = await createAutoAppointment(studentId, severity, "assessment", counselorChoice, io);
     } else if (severity === "LOW") {
       const existingAppt = await Appointment.findOne({
         studentId,
-        status: { $in: ["PENDING", "ONGOING"] }
+        status: { $in: ["AWAITING_CONFIRMATION", "PENDING", "ONGOING"] }
       });
       if (!existingAppt) {
         // Schedule LOW risk 2 days out (next available slot from then)
@@ -278,9 +298,17 @@ exports.createAssessment = async (req, res) => {
             counselorName: Appointment.resolveCounselorName(counselorChoice),
             scheduleDate: slotDate,
             durationMinutes,
-            status: "PENDING",
+            status: "AWAITING_CONFIRMATION",
             source: "assessment"
           });
+          const roomId = String(studentId);
+          const notice = await Message.create({
+            roomId,
+            senderId: "system",
+            message: `🕓 Based on your assessment, an appointment request was created for ${formatApptDateTime(slotDate)} with ${appointment.counselorName} — waiting for the counselor to confirm.`,
+            seen: false,
+          });
+          if (io) io.to(roomId).emit("receiveMessage", notice);
           console.log("✅ LOW-risk appointment created (vacant slot):", appointment);
         }
       }

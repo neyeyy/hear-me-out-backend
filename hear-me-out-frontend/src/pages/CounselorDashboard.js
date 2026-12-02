@@ -350,6 +350,9 @@ export default function CounselorDashboard() {
   const [rescheduleTime, setRescheduleTime] = useState("09:00");
   const [rescheduling,   setRescheduling]   = useState(false);
   const [rescheduleErr,  setRescheduleErr]  = useState("");
+  // appointment-request confirm/decline (Overview tab)
+  const [decliningApptId, setDecliningApptId] = useState(null);
+  const [declineReason,   setDeclineReason]   = useState("");
   // chat tab
   const [conversations,  setConversations]  = useState([]);
   const [chatRoom,       setChatRoom]       = useState(null);
@@ -934,6 +937,22 @@ export default function CounselorDashboard() {
     } finally { setRescheduling(false); }
   };
 
+  const confirmApptRequest = async (id) => {
+    try {
+      await API.patch(`/appointments/${id}/confirm`);
+      fetchAppointments();
+    } catch (e) { console.log(e); }
+  };
+
+  const declineApptRequest = async (id) => {
+    try {
+      await API.patch(`/appointments/${id}/decline`, { reason: declineReason.trim() || undefined });
+      setDecliningApptId(null);
+      setDeclineReason("");
+      fetchAppointments();
+    } catch (e) { console.log(e); }
+  };
+
   const handleLogout = () => {
     socket.emit("unidentify");
     ["token","role","userId","name","email"].forEach(k => localStorage.removeItem(k));
@@ -1502,6 +1521,58 @@ export default function CounselorDashboard() {
               <StatCard icon="⏳" label="Awaiting Session" value={ovPending}        accent="#F9A72B" sub="Appointments pending" />
               <StatCard icon="✅" label="Completion Rate"  value={`${ovCompletionRate}%`} accent="#38C9B8" sub={`${ovDone} out of ${ovTotal} students`} />
             </div>
+
+            {/* Appointment requests — every new booking (student-picked or
+                auto-triaged from an assessment/mood alert) waits here until
+                the counselor confirms or declines it. */}
+            {(() => {
+              const pendingRequests = apptList.filter(a => a.status === "AWAITING_CONFIRMATION" && a.studentId);
+              if (pendingRequests.length === 0) return null;
+              return (
+                <div style={{ ...s.card, marginBottom: "20px", border: "1.5px solid rgba(249,167,43,0.35)" }}>
+                  <div style={s.cardHeader}>
+                    <div style={s.cardTitleRow}>
+                      <span style={{ ...s.dot, background: "#F9A72B" }} />
+                      <h2 style={s.cardTitle}>🕓 Appointment Requests</h2>
+                    </div>
+                    <span style={s.cardSub}>{pendingRequests.length} awaiting your confirmation</span>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                    {pendingRequests.map(appt => {
+                      const sName = appt.studentId?.name || "Unknown student";
+                      return (
+                        <div key={appt._id} style={{ background: "#FFF8EC", border: "1.5px solid rgba(249,167,43,0.2)", borderRadius: "12px", padding: "12px 14px" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "8px" }}>
+                            <div>
+                              <div style={{ fontSize: "13.5px", fontWeight: 700, color: "#2D3047", fontFamily: "'Poppins',sans-serif" }}>{sName}</div>
+                              <div style={{ fontSize: "12px", color: "#7B7F9E", marginTop: "2px", fontFamily: "'Lato',sans-serif" }}>
+                                <span style={{ color: SEV_COLOR[appt.severity], fontWeight: 700 }}>{appt.severity}</span>
+                                {" · "}{appt.scheduleDate ? new Date(appt.scheduleDate).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "No time set"}
+                                {" · "}{appt.counselorName}
+                              </div>
+                            </div>
+                            <div style={{ display: "flex", gap: "6px" }}>
+                              <button onClick={() => confirmApptRequest(appt._id)} style={{ ...s.spActionBtnSolid, padding: "6px 14px", fontSize: "12px" }}>✅ Confirm</button>
+                              <button onClick={() => setDecliningApptId(decliningApptId === appt._id ? null : appt._id)} style={{ ...s.spActionBtnOutline, padding: "6px 14px", fontSize: "12px" }}>Decline</button>
+                            </div>
+                          </div>
+                          {decliningApptId === appt._id && (
+                            <div style={{ marginTop: "10px", display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                              <input
+                                type="text" placeholder="Reason (optional)" value={declineReason}
+                                onChange={e => setDeclineReason(e.target.value)}
+                                style={{ ...s.ovFilterInput, flex: "1 1 200px" }}
+                              />
+                              <button onClick={() => declineApptRequest(appt._id)} style={{ ...s.spActionBtnSolid, background: "#F87171", padding: "6px 14px", fontSize: "12px" }}>Confirm Decline</button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Mood Climate */}
             <div style={s.card}>
