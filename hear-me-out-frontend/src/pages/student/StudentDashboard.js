@@ -72,6 +72,7 @@ const MOODS = [
 ];
 
 const STATUS_MAP = {
+  AWAITING_CONFIRMATION: { label: "Awaiting confirmation", color: "#9B7EDE", bg: "rgba(155,126,222,0.1)", border: "rgba(155,126,222,0.3)" },
   PENDING: { label: "Pending",   color: "#F7971E", bg: "rgba(247,151,30,0.1)",  border: "rgba(247,151,30,0.3)" },
   ONGOING: { label: "Ongoing",   color: "#6C63FF", bg: "rgba(108,99,255,0.1)", border: "rgba(108,99,255,0.3)" },
   DONE:    { label: "Completed", color: "#4ECDC4", bg: "rgba(78,205,196,0.1)",  border: "rgba(78,205,196,0.3)" },
@@ -209,7 +210,7 @@ export default function StudentDashboard() {
       const res = await API.post("/appointments", { scheduleDate: dt });
       if (res.data.success) {
         setSchedModalOpen(false);
-        setRequestMsg({ text:"Appointment scheduled!", ok:true });
+        setRequestMsg({ text:"Appointment request sent — waiting for the counselor to confirm.", ok:true });
         fetchAppointment();
         fetchHistory();
       } else {
@@ -496,7 +497,7 @@ export default function StudentDashboard() {
                     </span>
                   </div>
                 )}
-                {appointment.status === "PENDING" && (
+                {(appointment.status === "PENDING" || appointment.status === "AWAITING_CONFIRMATION") && (
                   <div style={{ padding: "12px 0 0" }}>
                     <textarea
                       placeholder="Reason for cancellation (optional)…"

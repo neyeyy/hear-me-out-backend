@@ -64,6 +64,7 @@ const MOODS = [
 ];
 
 const STATUS_META = {
+  AWAITING_CONFIRMATION: { label: "Awaiting confirmation", color: "#9B7EDE", bg: "rgba(155,126,222,0.12)", border: "rgba(155,126,222,0.35)" },
   PENDING: { label: "Upcoming",  color: "#F7971E", bg: "rgba(247,151,30,0.12)",  border: "rgba(247,151,30,0.35)" },
   ONGOING: { label: "Ongoing",   color: "#6C63FF", bg: "rgba(108,99,255,0.12)", border: "rgba(108,99,255,0.35)" },
   DONE:    { label: "Completed", color: "#4ECDC4", bg: "rgba(78,205,196,0.12)",  border: "rgba(78,205,196,0.35)" },
@@ -189,6 +190,9 @@ export default function StudentDashboardScreen({ navigation, route }) {
         if (appt?.scheduleDate && (appt.status === "PENDING" || appt.status === "ONGOING")) {
           const dt = new Date(appt.scheduleDate).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
           addNotif(`📅 You have an appointment scheduled: ${dt}`, "info");
+        } else if (appt?.scheduleDate && appt.status === "AWAITING_CONFIRMATION") {
+          const dt = new Date(appt.scheduleDate).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+          addNotif(`🕓 Appointment request awaiting confirmation: ${dt}`, "info");
         }
       } else {
         const prev = prevApptRef.current;
@@ -196,13 +200,20 @@ export default function StudentDashboardScreen({ navigation, route }) {
           const dt = appt.scheduleDate
             ? new Date(appt.scheduleDate).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
             : null;
-          addNotif(dt ? `📋 An appointment has been scheduled for you: ${dt}` : "📋 An appointment has been scheduled for you.", "info");
+          addNotif(
+            appt.status === "AWAITING_CONFIRMATION"
+              ? (dt ? `🕓 Appointment request sent: ${dt}` : "🕓 Appointment request sent.")
+              : (dt ? `📋 An appointment has been scheduled for you: ${dt}` : "📋 An appointment has been scheduled for you."),
+            "info"
+          );
         } else if (prev && appt) {
           if (prev.status !== appt.status) {
             const msgs = {
-              PENDING: "⏳ Your appointment is pending — a counselor will confirm soon.",
+              AWAITING_CONFIRMATION: "🕓 Your appointment request is awaiting confirmation.",
+              PENDING: "✅ Your appointment has been confirmed by the counselor.",
               ONGOING: "🔄 Your session has started. You're not alone.",
               DONE:    "✅ Your counseling session has been completed.",
+              CANCELLED: "❌ Your appointment was cancelled.",
             };
             addNotif(msgs[appt.status] || `Appointment updated to ${appt.status}.`, "info");
           }
@@ -297,7 +308,7 @@ export default function StudentDashboardScreen({ navigation, route }) {
       const res = await API.post("/appointments", { scheduleDate: dt, counselorChoice: schedCounselor });
       if (res.data.success) {
         setSchedModalOpen(false);
-        setRequestMsg({ text:"Appointment scheduled!", ok:true });
+        setRequestMsg({ text:"Appointment request sent — waiting for the counselor to confirm.", ok:true });
         fetchAppointment();
         fetchHistory();
       } else {
@@ -504,7 +515,7 @@ export default function StudentDashboardScreen({ navigation, route }) {
                         </Text>
                       </View>
                     )}
-                    {appointment.status === "PENDING" && (
+                    {(appointment.status === "PENDING" || appointment.status === "AWAITING_CONFIRMATION") && (
                       <View style={{ paddingTop:12 }}>
                         {!!cancelMsg.text && (
                           <Text style={{ color: cancelMsg.ok ? "#4ECDC4" : "#F87171", fontSize:13, fontWeight:"600", textAlign:"center", marginBottom:8 }}>
@@ -542,8 +553,8 @@ export default function StudentDashboardScreen({ navigation, route }) {
                 <View style={s.section}>
                   <Text style={s.sectionLabel}>APPOINTMENT HISTORY</Text>
                   {(showAllHistory ? history : history.slice(0, 3)).map((h, i, arr) => {
-                    const colors = { PENDING:"#F7971E", ONGOING:"#6C63FF", DONE:"#4ECDC4", CANCELLED:"#9CA3AF", MISSED:"#F87171" };
-                    const labels = { PENDING:"Upcoming", ONGOING:"Ongoing", DONE:"Completed", CANCELLED:"Cancelled", MISSED:"Missed" };
+                    const colors = { AWAITING_CONFIRMATION:"#9B7EDE", PENDING:"#F7971E", ONGOING:"#6C63FF", DONE:"#4ECDC4", CANCELLED:"#9CA3AF", MISSED:"#F87171" };
+                    const labels = { AWAITING_CONFIRMATION:"Awaiting confirmation", PENDING:"Upcoming", ONGOING:"Ongoing", DONE:"Completed", CANCELLED:"Cancelled", MISSED:"Missed" };
                     const c = colors[h.status] || "#9CA3AF";
                     return (
                       <View key={h._id || i} style={{ flexDirection:"row", justifyContent:"space-between", alignItems:"center", paddingVertical:10, borderBottomWidth: i < arr.length-1 ? 1 : 0, borderBottomColor:"rgba(255,255,255,0.06)" }}>
@@ -786,7 +797,7 @@ export default function StudentDashboardScreen({ navigation, route }) {
     // Retaking the assessment while a session is already scheduled just
     // reuses that appointment — voluntary retakes only make sense when the
     // student doesn't already have one pending.
-    const hasActiveAppt = appointment && (appointment.status === "PENDING" || appointment.status === "ONGOING");
+    const hasActiveAppt = appointment && (appointment.status === "AWAITING_CONFIRMATION" || appointment.status === "PENDING" || appointment.status === "ONGOING");
     return (
       <View style={{ flex:1 }}>
         <StatusBar barStyle="light-content" />

@@ -146,10 +146,15 @@ function Assessment() {
           const dateStr = res.data.appointment.scheduleDate
             ? new Date(res.data.appointment.scheduleDate).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
             : null;
+          const isAwaiting = res.data.appointment.status === "AWAITING_CONFIRMATION";
           addBotMessage(
-            dateStr
-              ? `📅 An appointment has been scheduled for you on ${dateStr}.`
-              : "📅 An appointment has been scheduled for you."
+            isAwaiting
+              ? (dateStr
+                  ? `🕓 An appointment request was created for ${dateStr} — waiting for the counselor to confirm.`
+                  : "🕓 An appointment request was created — waiting for the counselor to confirm.")
+              : (dateStr
+                  ? `📅 An appointment has been scheduled for you on ${dateStr}.`
+                  : "📅 An appointment has been scheduled for you.")
           );
         }
         if (res.data.severity === "MEDIUM" && !res.data.appointment) {

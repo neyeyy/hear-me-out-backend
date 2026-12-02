@@ -80,7 +80,7 @@ async function hasOverlap(candidateStart, durationMinutes, excludeApptId) {
 
   const query = {
     scheduleDate: { $gte: dayStart, $lte: dayEnd },
-    status: { $in: ['PENDING', 'ONGOING'] },
+    status: { $in: ['AWAITING_CONFIRMATION', 'PENDING', 'ONGOING'] },
   };
   if (excludeApptId) query._id = { $ne: excludeApptId };
 
@@ -212,7 +212,7 @@ exports.getAvailableSlots = async (req, res) => {
     // CANCELLED, so a MISSED appointment still counts against the limit.
     const existing = await Appointment.find({
       scheduleDate: { $gte: dayStart, $lte: dayEnd },
-      status: { $in: ["PENDING", "ONGOING"] },
+      status: { $in: ["AWAITING_CONFIRMATION", "PENDING", "ONGOING"] },
     });
     const dayCount = await Appointment.countDocuments({
       scheduleDate: { $gte: dayStart, $lte: dayEnd },
@@ -351,13 +351,15 @@ exports.createAppointment = async (req, res) => {
 
     const existing = await Appointment.findOne({
       studentId,
-      status: { $in: ["PENDING", "ONGOING"] }
+      status: { $in: ["AWAITING_CONFIRMATION", "PENDING", "ONGOING"] }
     });
 
     if (existing) {
       return res.json({
         success: false,
-        message: "You already have an active appointment"
+        message: existing.status === "AWAITING_CONFIRMATION"
+          ? "You already have an appointment request awaiting confirmation"
+          : "You already have an active appointment"
       });
     }
 
@@ -419,7 +421,7 @@ exports.createAppointment = async (req, res) => {
       counselorName: Appointment.resolveCounselorName(counselorChoice),
       scheduleDate,
       durationMinutes,
-      status: "PENDING"
+      status: "AWAITING_CONFIRMATION"
     });
 
     const io = req.app.get('io');
@@ -427,7 +429,7 @@ exports.createAppointment = async (req, res) => {
     const confirmation = await Message.create({
       roomId,
       senderId: "system",
-      message: `✅ Appointment confirmed for ${formatApptDateTime(scheduleDate)} with ${appointment.counselorName}.`,
+      message: `🕓 Appointment request sent for ${formatApptDateTime(scheduleDate)} with ${appointment.counselorName} — waiting for the counselor to confirm.`,
       seen: false,
     });
     io?.to(roomId).emit("receiveMessage", confirmation);
@@ -435,7 +437,7 @@ exports.createAppointment = async (req, res) => {
 
     res.json({
       success: true,
-      message: requestedDate ? "Appointment scheduled" : "Appointment auto-scheduled based on priority",
+      message: "Appointment request sent — awaiting counselor confirmation",
       appointment
     });
 
@@ -496,7 +498,7 @@ exports.getMyAppointment = async (req, res) => {
     // ✅ GET ACTIVE FIRST
     let appointment = await Appointment.findOne({
       studentId,
-      status: { $in: ["PENDING", "ONGOING"] }
+      status: { $in: ["AWAITING_CONFIRMATION", "PENDING", "ONGOING"] }
     }).sort({ createdAt: -1 });
 
     // 🔁 FALLBACK TO LATEST
@@ -515,7 +517,7 @@ exports.getMyAppointment = async (req, res) => {
 };
 
 
-// ❌ CANCEL APPOINTMENT (student only, PENDING only)
+// ❌ CANCEL APPOINTMENT (student only — awaiting confirmation or already-confirmed)
 exports.cancelAppointment = async (req, res) => {
   try {
     const { id } = req.params;
@@ -529,7 +531,7 @@ exports.cancelAppointment = async (req, res) => {
     if (String(appointment.studentId) !== String(studentId))
       return res.status(403).json({ success: false, message: "Not authorized" });
 
-    if (appointment.status !== "PENDING")
+    if (!["AWAITING_CONFIRMATION", "PENDING"].includes(appointment.status))
       return res.json({ success: false, message: "Only pending appointments can be cancelled" });
 
     appointment.status = "CANCELLED";
@@ -549,6 +551,75 @@ exports.cancelAppointment = async (req, res) => {
     io?.emit('appointmentsChanged');
 
     res.json({ success: true, message: "Appointment cancelled", appointment });
+  } catch (error) {
+    res.json({ success: false, message: error.message });
+  }
+};
+
+
+// ✅ CONFIRM APPOINTMENT (counselor approves a request that's awaiting confirmation)
+exports.confirmAppointment = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const appointment = await Appointment.findById(id);
+    if (!appointment)
+      return res.json({ success: false, message: "Appointment not found" });
+
+    if (appointment.status !== "AWAITING_CONFIRMATION")
+      return res.json({ success: false, message: "Only appointments awaiting confirmation can be confirmed" });
+
+    appointment.status = "PENDING";
+    appointment.confirmedAt = new Date();
+    await appointment.save();
+
+    const io = req.app.get('io');
+    const roomId = String(appointment.studentId);
+    const notice = await Message.create({
+      roomId,
+      senderId: "system",
+      message: `✅ Your appointment for ${formatApptDateTime(appointment.scheduleDate)} has been confirmed by the counselor.`,
+      seen: false,
+    });
+    io?.to(roomId).emit("receiveMessage", notice);
+    io?.emit('appointmentsChanged');
+
+    res.json({ success: true, message: "Appointment confirmed", appointment });
+  } catch (error) {
+    res.json({ success: false, message: error.message });
+  }
+};
+
+
+// ❌ DECLINE APPOINTMENT (counselor rejects a request awaiting confirmation,
+// freeing the slot — recorded the same way a cancellation is)
+exports.declineAppointment = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { reason } = req.body || {};
+    const appointment = await Appointment.findById(id);
+    if (!appointment)
+      return res.json({ success: false, message: "Appointment not found" });
+
+    if (appointment.status !== "AWAITING_CONFIRMATION")
+      return res.json({ success: false, message: "Only appointments awaiting confirmation can be declined" });
+
+    appointment.status = "CANCELLED";
+    appointment.cancelledAt = new Date();
+    appointment.cancelReason = reason || "Declined by counselor";
+    await appointment.save();
+
+    const io = req.app.get('io');
+    const roomId = String(appointment.studentId);
+    const notice = await Message.create({
+      roomId,
+      senderId: "system",
+      message: `❌ Your appointment request for ${formatApptDateTime(appointment.scheduleDate)} was declined by the counselor${reason ? `: ${reason}` : "."}`,
+      seen: false,
+    });
+    io?.to(roomId).emit("receiveMessage", notice);
+    io?.emit('appointmentsChanged');
+
+    res.json({ success: true, message: "Appointment declined", appointment });
   } catch (error) {
     res.json({ success: false, message: error.message });
   }

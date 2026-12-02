@@ -1,6 +1,14 @@
 const Mood = require('../models/Mood');
 const Appointment = require('../models/Appointment');
 const Assessment = require('../models/Assessment');
+const Message = require('../models/Message');
+
+// Shared "Mon, Jan 5, 2:30 PM" style used by schedule-change chat notices.
+function formatApptDateTime(d) {
+  return new Date(d).toLocaleString("en-US", {
+    weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+  });
+}
 
 /* ── Scheduling helpers (Mon–Sat, 9–11:30 and 13–15:30, no lunch; Sunday closed) ── */
 const TIME_SLOTS = [
@@ -38,7 +46,7 @@ async function findNextAvailableSlot(daysFromNow) {
 
     const existing = await Appointment.find({
       scheduleDate: { $gte: dayStart, $lte: dayEnd },
-      status: { $in: ['PENDING', 'ONGOING'] },
+      status: { $in: ['AWAITING_CONFIRMATION', 'PENDING', 'ONGOING'] },
     });
 
     const booked = new Set(
@@ -121,7 +129,7 @@ exports.createMood = async (req, res) => {
     // 🚨 3. CHECK EXISTING ACTIVE APPOINTMENT
     const existingAppointment = await Appointment.findOne({
       studentId,
-      status: { $in: ["PENDING", "ONGOING"] }
+      status: { $in: ["AWAITING_CONFIRMATION", "PENDING", "ONGOING"] }
     });
 
     // 🚨 4. TRIGGER ALERT (ONLY IF NO ACTIVE APPOINTMENT)
@@ -147,13 +155,23 @@ exports.createMood = async (req, res) => {
       const scheduleDate = await findNextAvailableSlot(daysOut);
 
       // 🗓️ Create appointment
-      await Appointment.create({
+      const moodAppt = await Appointment.create({
         studentId,
         severity,
         assignedTo,
         scheduleDate,
-        status: "PENDING"
+        status: "AWAITING_CONFIRMATION"
       });
+
+      const io = req.app.get('io');
+      const roomId = String(studentId);
+      const notice = await Message.create({
+        roomId,
+        senderId: "system",
+        message: `🕓 Based on your recent mood entries, an appointment request was created for ${formatApptDateTime(scheduleDate)} with ${moodAppt.counselorName} — waiting for the counselor to confirm.`,
+        seen: false,
+      });
+      if (io) io.to(roomId).emit("receiveMessage", notice);
 
       alertTriggered = true;
     }
