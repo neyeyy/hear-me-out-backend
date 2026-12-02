@@ -1880,6 +1880,11 @@ export default function CounselorDashboard() {
               const PERIOD_LABEL = { all: "All Time", week: "Week", month: "Month", year: "Year", custom: "Custom Range" };
               const fmtRange = (r) => r ? `${new Date(r.from).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})} – ${new Date(r.to).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}` : "";
               const showDelta = cmpPeriod !== "all";
+              // Clicking "Custom" doesn't fetch anything until both dates are
+              // picked, so without this guard the cards would keep showing
+              // whatever period was selected before — stale data silently
+              // relabeled as "the previous period".
+              const customIncomplete = cmpPeriod === "custom" && (!cmpCustomFrom || !cmpCustomTo);
               const vsLabel = cmpPeriod === "custom" ? "the previous period" : `last ${PERIOD_LABEL[cmpPeriod].toLowerCase()}`;
 
               const Delta = ({ current, previous, goodDirection = "down" }) => {
@@ -1961,19 +1966,26 @@ export default function CounselorDashboard() {
                         />
                       </div>
                     )}
-                    {!comparisonLoading && comparison && (
+                    {!comparisonLoading && comparison && !customIncomplete && (
                       <span style={{ fontSize:"11.5px", color:"#A8AECB" }}>
                         {cmpPeriod === "all" ? "All-time totals" : (
                           <>Current: {fmtRange(comparison.currentRange)} &nbsp;vs&nbsp; Previous: {fmtRange(comparison.previousRange)}</>
                         )}
                       </span>
                     )}
-                    {cmpPeriod === "custom" && (!cmpCustomFrom || !cmpCustomTo) && (
+                    {customIncomplete && (
                       <span style={{ fontSize:"11.5px", color:"#A8AECB" }}>Pick a start and end date</span>
                     )}
                   </div>
 
-                  {comparisonLoading || !comparison ? (
+                  {customIncomplete ? (
+                    <div style={{ ...s.card, marginBottom:"20px" }}>
+                      <div style={s.emptyBox}>
+                        <span style={{ fontSize:"32px" }}>📅</span>
+                        <p style={s.emptyText}>Pick a start and end date above to compare a custom range.</p>
+                      </div>
+                    </div>
+                  ) : comparisonLoading || !comparison ? (
                     <div style={{ ...s.card, marginBottom:"20px" }}>
                       <div style={s.emptyBox}>
                         <span style={{ fontSize:"32px" }}>📊</span>
