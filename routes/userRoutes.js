@@ -6,6 +6,7 @@ const Assessment = require("../models/Assessment");
 const Mood = require("../models/Mood");
 const CounselorNote = require("../models/CounselorNote");
 const authMiddleware = require("../middleware/authMiddleware");
+const { createFollowupAppointment } = require("../controllers/appointmentController");
 
 router.get("/students", authMiddleware, async (req, res) => {
   try {
@@ -112,7 +113,11 @@ router.post("/students/:id/notes", authMiddleware, async (req, res) => {
 // POST /api/users/students/:id/request-followup — counselor requests an
 // out-of-cycle reassessment; the student is prompted to retake the
 // PHQ-9/GAD-7 on next login (same mechanism as the automatic 30-day due
-// date), independent of continuing to monitor via notes/mood in the meantime.
+// date). It also tries to book an actual follow-up session right away —
+// awaiting the STUDENT's confirmation, same as a counselor-proposed
+// reschedule — so the student isn't just left with a silent flag; if they
+// already have an active appointment, that booking is skipped and the flag
+// alone still does its job.
 router.post("/students/:id/request-followup", authMiddleware, async (req, res) => {
   try {
     const student = await User.findOneAndUpdate(
@@ -122,7 +127,14 @@ router.post("/students/:id/request-followup", authMiddleware, async (req, res) =
     );
     if (!student) return res.status(404).json({ success: false, message: "Student not found" });
 
-    res.json({ success: true, followUpRequested: student.followUpRequested, followUpRequestedAt: student.followUpRequestedAt });
+    const appointment = await createFollowupAppointment(req.params.id, req.app.get('io'));
+
+    res.json({
+      success: true,
+      followUpRequested: student.followUpRequested,
+      followUpRequestedAt: student.followUpRequestedAt,
+      appointment,
+    });
 
   } catch (error) {
     console.log("❌ Request follow-up error:", error.message);

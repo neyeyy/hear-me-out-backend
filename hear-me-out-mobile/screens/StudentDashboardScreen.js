@@ -65,6 +65,7 @@ const MOODS = [
 
 const STATUS_META = {
   AWAITING_CONFIRMATION: { label: "Awaiting confirmation", color: "#9B7EDE", bg: "rgba(155,126,222,0.12)", border: "rgba(155,126,222,0.35)" },
+  AWAITING_STUDENT_CONFIRMATION: { label: "Action needed — confirm new time", color: "#F76E9C", bg: "rgba(247,110,156,0.12)", border: "rgba(247,110,156,0.35)" },
   PENDING: { label: "Upcoming",  color: "#F7971E", bg: "rgba(247,151,30,0.12)",  border: "rgba(247,151,30,0.35)" },
   ONGOING: { label: "Ongoing",   color: "#6C63FF", bg: "rgba(108,99,255,0.12)", border: "rgba(108,99,255,0.35)" },
   DONE:    { label: "Completed", color: "#4ECDC4", bg: "rgba(78,205,196,0.12)",  border: "rgba(78,205,196,0.35)" },
@@ -118,6 +119,8 @@ export default function StudentDashboardScreen({ navigation, route }) {
   const [cancelMsg,  setCancelMsg]  = useState({ text:"", ok:false });
   const [requestMsg, setRequestMsg] = useState({ text:"", ok:false });
   const [requesting, setRequesting] = useState(false);
+  const [proposalMsg,    setProposalMsg]    = useState({ text:"", ok:false });
+  const [respondingProp, setRespondingProp] = useState(false);
 
   // schedule modal (calendar + time slots)
   const [schedModalOpen, setSchedModalOpen] = useState(false);
@@ -193,6 +196,9 @@ export default function StudentDashboardScreen({ navigation, route }) {
         } else if (appt?.scheduleDate && appt.status === "AWAITING_CONFIRMATION") {
           const dt = new Date(appt.scheduleDate).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
           addNotif(`🕓 Appointment request awaiting confirmation: ${dt}`, "info");
+        } else if (appt?.scheduleDate && appt.status === "AWAITING_STUDENT_CONFIRMATION") {
+          const dt = new Date(appt.scheduleDate).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+          addNotif(`🕓 Please confirm or decline your proposed appointment: ${dt}`, "info");
         }
       } else {
         const prev = prevApptRef.current;
@@ -203,23 +209,36 @@ export default function StudentDashboardScreen({ navigation, route }) {
           addNotif(
             appt.status === "AWAITING_CONFIRMATION"
               ? (dt ? `🕓 Appointment request sent: ${dt}` : "🕓 Appointment request sent.")
-              : (dt ? `📋 An appointment has been scheduled for you: ${dt}` : "📋 An appointment has been scheduled for you."),
+              : appt.status === "AWAITING_STUDENT_CONFIRMATION"
+                ? (dt ? `🕓 Your counselor proposed an appointment: ${dt}. Please confirm or decline.` : "🕓 Your counselor proposed an appointment. Please confirm or decline.")
+                : (dt ? `📋 An appointment has been scheduled for you: ${dt}` : "📋 An appointment has been scheduled for you."),
             "info"
           );
         } else if (prev && appt) {
           if (prev.status !== appt.status) {
+            const dt = appt.scheduleDate
+              ? new Date(appt.scheduleDate).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
+              : null;
             const msgs = {
               AWAITING_CONFIRMATION: "🕓 Your appointment request is awaiting confirmation.",
-              PENDING: "✅ Your appointment has been confirmed by the counselor.",
+              AWAITING_STUDENT_CONFIRMATION: dt
+                ? `🕓 Your counselor proposed a new time: ${dt}. Please confirm or decline.`
+                : "🕓 Your counselor proposed a new time. Please confirm or decline.",
+              PENDING: "✅ Your appointment is confirmed.",
               ONGOING: "🔄 Your session has started. You're not alone.",
               DONE:    "✅ Your counseling session has been completed.",
               CANCELLED: "❌ Your appointment was cancelled.",
             };
             addNotif(msgs[appt.status] || `Appointment updated to ${appt.status}.`, "info");
           }
+          // A reschedule into/out of a confirmation state is already covered
+          // by the status message above (with the right call-to-action) —
+          // only fire the plain "rescheduled" notice when the status itself
+          // didn't change (e.g. a confirmed PENDING time was nudged by an
+          // admin action elsewhere without going through the propose flow).
           const prevDate = prev.scheduleDate ? String(prev.scheduleDate) : null;
           const newDate  = appt.scheduleDate ? String(appt.scheduleDate) : null;
-          if (newDate && prevDate !== newDate) {
+          if (newDate && prevDate !== newDate && prev.status === appt.status) {
             const dt = new Date(appt.scheduleDate).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
             addNotif(`📅 Your appointment has been rescheduled to ${dt}.`, "info");
           }
@@ -337,6 +356,46 @@ export default function StudentDashboardScreen({ navigation, route }) {
       }
     } catch (e) {
       setCancelMsg({ text: e.response?.data?.message || "Error cancelling.", ok:false });
+    }
+  };
+
+  const handleStudentConfirm = async () => {
+    if (!appointment?._id || respondingProp) return;
+    setRespondingProp(true);
+    setProposalMsg({ text:"", ok:false });
+    try {
+      const res = await API.patch(`/appointments/${appointment._id}/student-confirm`);
+      if (res.data.success) {
+        setProposalMsg({ text:"Appointment confirmed.", ok:true });
+        fetchAppointment();
+        fetchHistory();
+      } else {
+        setProposalMsg({ text: res.data.message || "Could not confirm.", ok:false });
+      }
+    } catch (e) {
+      setProposalMsg({ text: e.response?.data?.message || "Error confirming.", ok:false });
+    } finally {
+      setRespondingProp(false);
+    }
+  };
+
+  const handleStudentDecline = async () => {
+    if (!appointment?._id || respondingProp) return;
+    setRespondingProp(true);
+    setProposalMsg({ text:"", ok:false });
+    try {
+      const res = await API.patch(`/appointments/${appointment._id}/student-decline`);
+      if (res.data.success) {
+        setProposalMsg({ text:"Proposed time declined.", ok:true });
+        fetchAppointment();
+        fetchHistory();
+      } else {
+        setProposalMsg({ text: res.data.message || "Could not decline.", ok:false });
+      }
+    } catch (e) {
+      setProposalMsg({ text: e.response?.data?.message || "Error declining.", ok:false });
+    } finally {
+      setRespondingProp(false);
     }
   };
 
@@ -513,6 +572,34 @@ export default function StudentDashboardScreen({ navigation, route }) {
                         <Text style={[s.apptVal, { color: "#4ECDC4", fontWeight:"600" }]}>
                           {new Date(appointment.scheduleDate).toLocaleString("en-US",{ dateStyle:"medium", timeStyle:"short" })}
                         </Text>
+                      </View>
+                    )}
+                    {appointment.status === "AWAITING_STUDENT_CONFIRMATION" && (
+                      <View style={{ paddingTop:12 }}>
+                        <Text style={{ fontSize:13, fontWeight:"600", color:"#F76E9C", marginBottom:10, textAlign:"center" }}>
+                          Your counselor proposed this time — please confirm or decline it.
+                        </Text>
+                        {!!proposalMsg.text && (
+                          <Text style={{ color: proposalMsg.ok ? "#4ECDC4" : "#F87171", fontSize:13, fontWeight:"600", textAlign:"center", marginBottom:8 }}>
+                            {proposalMsg.text}
+                          </Text>
+                        )}
+                        <View style={{ flexDirection:"row", gap:10 }}>
+                          <TouchableOpacity
+                            onPress={handleStudentConfirm}
+                            disabled={respondingProp}
+                            style={{ flex:1, paddingVertical:10, backgroundColor:"#4ECDC4", borderRadius:10, alignItems:"center", opacity: respondingProp ? 0.6 : 1 }}
+                          >
+                            <Text style={{ color:"#fff", fontSize:13, fontWeight:"700" }}>✓ Confirm</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={handleStudentDecline}
+                            disabled={respondingProp}
+                            style={[s.cancelApptBtn, { flex:1, opacity: respondingProp ? 0.6 : 1 }]}
+                          >
+                            <Text style={s.cancelApptBtnText}>✕ Decline</Text>
+                          </TouchableOpacity>
+                        </View>
                       </View>
                     )}
                     {(appointment.status === "PENDING" || appointment.status === "AWAITING_CONFIRMATION") && (
@@ -797,7 +884,7 @@ export default function StudentDashboardScreen({ navigation, route }) {
     // Retaking the assessment while a session is already scheduled just
     // reuses that appointment — voluntary retakes only make sense when the
     // student doesn't already have one pending.
-    const hasActiveAppt = appointment && (appointment.status === "AWAITING_CONFIRMATION" || appointment.status === "PENDING" || appointment.status === "ONGOING");
+    const hasActiveAppt = appointment && ["AWAITING_CONFIRMATION", "AWAITING_STUDENT_CONFIRMATION", "PENDING", "ONGOING"].includes(appointment.status);
     return (
       <View style={{ flex:1 }}>
         <StatusBar barStyle="light-content" />

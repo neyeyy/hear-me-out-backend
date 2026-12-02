@@ -73,6 +73,7 @@ const MOODS = [
 
 const STATUS_MAP = {
   AWAITING_CONFIRMATION: { label: "Awaiting confirmation", color: "#9B7EDE", bg: "rgba(155,126,222,0.1)", border: "rgba(155,126,222,0.3)" },
+  AWAITING_STUDENT_CONFIRMATION: { label: "Action needed — confirm new time", color: "#F76E9C", bg: "rgba(247,110,156,0.1)", border: "rgba(247,110,156,0.3)" },
   PENDING: { label: "Pending",   color: "#F7971E", bg: "rgba(247,151,30,0.1)",  border: "rgba(247,151,30,0.3)" },
   ONGOING: { label: "Ongoing",   color: "#6C63FF", bg: "rgba(108,99,255,0.1)", border: "rgba(108,99,255,0.3)" },
   DONE:    { label: "Completed", color: "#4ECDC4", bg: "rgba(78,205,196,0.1)",  border: "rgba(78,205,196,0.3)" },
@@ -99,6 +100,8 @@ export default function StudentDashboard() {
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [cancelMsg,    setCancelMsg]    = useState({ text:"", ok:false });
   const [cancelReason, setCancelReason] = useState("");
+  const [proposalMsg,     setProposalMsg]     = useState({ text:"", ok:false });
+  const [respondingProp,  setRespondingProp]  = useState(false);
   const [requestMsg,   setRequestMsg]   = useState({ text:"", ok:false });
   const [requesting,   setRequesting]   = useState(false);
   const [schedModalOpen, setSchedModalOpen] = useState(false);
@@ -240,6 +243,46 @@ export default function StudentDashboard() {
       }
     } catch (e) {
       setCancelMsg({ text: e.response?.data?.message || "Error cancelling appointment.", ok:false });
+    }
+  };
+
+  const handleStudentConfirm = async () => {
+    if (!appointment?._id || respondingProp) return;
+    setRespondingProp(true);
+    setProposalMsg({ text:"", ok:false });
+    try {
+      const res = await API.patch(`/appointments/${appointment._id}/student-confirm`);
+      if (res.data.success) {
+        setProposalMsg({ text:"Appointment confirmed.", ok:true });
+        fetchAppointment();
+        fetchHistory();
+      } else {
+        setProposalMsg({ text: res.data.message || "Could not confirm.", ok:false });
+      }
+    } catch (e) {
+      setProposalMsg({ text: e.response?.data?.message || "Error confirming appointment.", ok:false });
+    } finally {
+      setRespondingProp(false);
+    }
+  };
+
+  const handleStudentDecline = async () => {
+    if (!appointment?._id || respondingProp) return;
+    setRespondingProp(true);
+    setProposalMsg({ text:"", ok:false });
+    try {
+      const res = await API.patch(`/appointments/${appointment._id}/student-decline`);
+      if (res.data.success) {
+        setProposalMsg({ text:"Proposed time declined.", ok:true });
+        fetchAppointment();
+        fetchHistory();
+      } else {
+        setProposalMsg({ text: res.data.message || "Could not decline.", ok:false });
+      }
+    } catch (e) {
+      setProposalMsg({ text: e.response?.data?.message || "Error declining appointment.", ok:false });
+    } finally {
+      setRespondingProp(false);
     }
   };
 
@@ -497,6 +540,34 @@ export default function StudentDashboard() {
                     </span>
                   </div>
                 )}
+                {appointment.status === "AWAITING_STUDENT_CONFIRMATION" && (
+                  <div style={{ padding: "12px 0 0" }}>
+                    <div style={{ fontSize:"13px", fontWeight:600, color:"#F76E9C", marginBottom:"10px", textAlign:"center" }}>
+                      Your counselor proposed this time — please confirm or decline it.
+                    </div>
+                    {proposalMsg.text && (
+                      <div style={{ fontSize:"13px", fontWeight:600, textAlign:"center", color: proposalMsg.ok ? "#4ECDC4" : "#F87171", marginBottom:"8px" }}>
+                        {proposalMsg.text}
+                      </div>
+                    )}
+                    <div style={{ display:"flex", gap:"10px" }}>
+                      <button
+                        onClick={handleStudentConfirm}
+                        disabled={respondingProp}
+                        style={{ flex:1, padding:"10px", background:"linear-gradient(135deg,#4ECDC4,#44A08D)", color:"#fff", border:"none", borderRadius:"10px", fontSize:"13px", fontWeight:700, cursor:"pointer", fontFamily:"'Poppins',sans-serif", opacity: respondingProp ? 0.6 : 1 }}
+                      >
+                        ✓ Confirm
+                      </button>
+                      <button
+                        onClick={handleStudentDecline}
+                        disabled={respondingProp}
+                        style={{ ...p.cancelApptBtn, width:"auto", flex:1, opacity: respondingProp ? 0.6 : 1 }}
+                      >
+                        ✕ Decline
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {(appointment.status === "PENDING" || appointment.status === "AWAITING_CONFIRMATION") && (
                   <div style={{ padding: "12px 0 0" }}>
                     <textarea
@@ -543,12 +614,12 @@ export default function StudentDashboard() {
               <p style={p.sectionLabel}>APPOINTMENT HISTORY</p>
               <div style={{ display:"flex", flexDirection:"column", gap:"8px" }}>
                 {(showAllHistory ? history : history.slice(0, 3)).map((h, i) => {
-                  const meta = { PENDING:{c:"#F7971E"}, ONGOING:{c:"#6C63FF"}, DONE:{c:"#4ECDC4"}, CANCELLED:{c:"#9CA3AF"} };
+                  const meta = { AWAITING_CONFIRMATION:{c:"#9B7EDE"}, AWAITING_STUDENT_CONFIRMATION:{c:"#F76E9C"}, PENDING:{c:"#F7971E"}, ONGOING:{c:"#6C63FF"}, DONE:{c:"#4ECDC4"}, CANCELLED:{c:"#9CA3AF"} };
                   const m = meta[h.status] || { c:"#9CA3AF" };
                   return (
                     <div key={h._id || i} style={{ background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:"12px", padding:"12px 16px", display:"flex", justifyContent:"space-between", alignItems:"center", gap:"8px" }}>
                       <div>
-                        <span style={{ fontSize:"12px", color: m.c, fontWeight:700, fontFamily:"'Poppins',sans-serif" }}>{h.status}</span>
+                        <span style={{ fontSize:"12px", color: m.c, fontWeight:700, fontFamily:"'Poppins',sans-serif" }}>{STATUS_MAP[h.status]?.label || h.status}</span>
                         <p style={{ margin:"2px 0 0", fontSize:"12px", color:"rgba(255,255,255,0.45)" }}>
                           {h.scheduleDate ? new Date(h.scheduleDate).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}) : "Not scheduled"}
                         </p>

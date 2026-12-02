@@ -18,7 +18,11 @@ const appointmentSchema = new mongoose.Schema({
   // assessment) but not yet reviewed; the counselor must confirm it before
   // it becomes a real scheduled (PENDING) appointment, or decline it (which
   // cancels it, freeing the slot).
-  status:       { type: String, enum: ["AWAITING_CONFIRMATION", "PENDING", "ONGOING", "DONE", "CANCELLED", "MISSED"], default: "AWAITING_CONFIRMATION" },
+  // AWAITING_STUDENT_CONFIRMATION = the counselor moved an already-confirmed
+  // appointment to a new time, or proactively requested a follow-up session —
+  // either way, the STUDENT must accept the (new) time before it's PENDING
+  // again, or decline it (which cancels it, same as the reverse direction).
+  status:       { type: String, enum: ["AWAITING_CONFIRMATION", "AWAITING_STUDENT_CONFIRMATION", "PENDING", "ONGOING", "DONE", "CANCELLED", "MISSED"], default: "AWAITING_CONFIRMATION" },
   scheduleDate: { type: Date },
   durationMinutes: { type: Number, default: 30 }, // HIGH=60, MEDIUM=45, LOW=30
   confirmedAt:  { type: Date, default: null },

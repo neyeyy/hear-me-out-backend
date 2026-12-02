@@ -821,6 +821,10 @@ export default function CounselorDashboard() {
           ...prev,
           student: { ...prev.student, followUpRequested: true, followUpRequestedAt: res.data.followUpRequestedAt },
         }));
+        showToast(res.data.appointment
+          ? "Follow-up requested — a session was proposed, awaiting the student's confirmation."
+          : "Follow-up requested — the student already has an active appointment, so no new one was booked.");
+        fetchAppointments();
       }
     } catch (e) {
       console.log(e);
@@ -2656,6 +2660,14 @@ export default function CounselorDashboard() {
                         )}
                         <div style={{ fontSize:"11px", color:"#A8AECB", marginTop:"8px" }}>
                           Or set a different date/time below, then Save Schedule to confirm with that new slot.
+                        </div>
+                      </div>
+                    )}
+                    {rescheduleAppt.status === "AWAITING_STUDENT_CONFIRMATION" && (
+                      <div style={{ background:"#F3F0FF", border:"1.5px solid rgba(124,111,205,0.3)", borderRadius:"10px", padding:"10px 12px", margin:"10px 0" }}>
+                        <div style={{ fontSize:"12.5px", fontWeight:700, color:"#7C6FCD" }}>🕓 Waiting on the student</div>
+                        <div style={{ fontSize:"11px", color:"#7B7F9E", marginTop:"4px" }}>
+                          You already proposed this time — it's now up to the student to confirm or decline it. Setting a different time below will send them a new proposal instead.
                         </div>
                       </div>
                     )}

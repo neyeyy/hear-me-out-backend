@@ -46,7 +46,7 @@ async function findNextAvailableSlot(daysFromNow) {
 
     const existing = await Appointment.find({
       scheduleDate: { $gte: dayStart, $lte: dayEnd },
-      status: { $in: ['AWAITING_CONFIRMATION', 'PENDING', 'ONGOING'] },
+      status: { $in: ['AWAITING_CONFIRMATION', 'AWAITING_STUDENT_CONFIRMATION', 'PENDING', 'ONGOING'] },
     });
 
     const booked = new Set(
@@ -129,7 +129,7 @@ exports.createMood = async (req, res) => {
     // 🚨 3. CHECK EXISTING ACTIVE APPOINTMENT
     const existingAppointment = await Appointment.findOne({
       studentId,
-      status: { $in: ["AWAITING_CONFIRMATION", "PENDING", "ONGOING"] }
+      status: { $in: ["AWAITING_CONFIRMATION", "AWAITING_STUDENT_CONFIRMATION", "PENDING", "ONGOING"] }
     });
 
     // 🚨 4. TRIGGER ALERT (ONLY IF NO ACTIVE APPOINTMENT)
