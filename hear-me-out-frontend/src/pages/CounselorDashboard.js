@@ -306,7 +306,6 @@ export default function CounselorDashboard() {
   const [cmpPeriod,         setCmpPeriod]         = useState("month");
   const [cmpCustomFrom,     setCmpCustomFrom]     = useState("");
   const [cmpCustomTo,       setCmpCustomTo]       = useState("");
-  const [cmpCompareOn,      setCmpCompareOn]      = useState(false);
   const [cmpCompareFrom,    setCmpCompareFrom]    = useState("");
   const [cmpCompareTo,      setCmpCompareTo]      = useState("");
   const [comparison,        setComparison]        = useState(null);
@@ -508,7 +507,7 @@ export default function CounselorDashboard() {
       // year) — it only compares against a second range the counselor
       // enters themselves, once both of those dates are also filled in.
       if (cmpCustomFrom && cmpCustomTo) {
-        const compareRange = cmpCompareOn && cmpCompareFrom && cmpCompareTo
+        const compareRange = cmpCompareFrom && cmpCompareTo
           ? { from: cmpCompareFrom, to: cmpCompareTo }
           : null;
         fetchComparison("custom", { from: cmpCustomFrom, to: cmpCustomTo }, compareRange);
@@ -516,7 +515,7 @@ export default function CounselorDashboard() {
       return;
     }
     fetchComparison(cmpPeriod);
-  }, [cmpPeriod, cmpCustomFrom, cmpCustomTo, cmpCompareOn, cmpCompareFrom, cmpCompareTo]); // eslint-disable-line
+  }, [cmpPeriod, cmpCustomFrom, cmpCustomTo, cmpCompareFrom, cmpCompareTo]); // eslint-disable-line
 
   // Pop a toast in the corner for ~5s, restarting the timer if another arrives
   const showToast = useCallback((text) => {
@@ -1969,7 +1968,7 @@ export default function CounselorDashboard() {
                       </button>
                     </div>
                     {cmpPeriod === "custom" && (
-                      <div style={{ display:"flex", alignItems:"center", gap:"6px" }}>
+                      <div style={{ display:"flex", alignItems:"center", gap:"6px", flexWrap:"wrap" }}>
                         <input
                           type="date"
                           value={cmpCustomFrom}
@@ -1983,6 +1982,26 @@ export default function CounselorDashboard() {
                           value={cmpCustomTo}
                           min={cmpCustomFrom || undefined}
                           onChange={e => setCmpCustomTo(e.target.value)}
+                          style={s.cmpDateInput}
+                        />
+                        {/* Optional — a custom range only ever compares
+                            against a second range the counselor types in
+                            here themselves, never a guessed one. Leaving
+                            these blank just reports totals for the range above. */}
+                        <span style={{ fontSize:"12px", fontWeight:700, color:"#7B7F9E", margin:"0 2px" }}>compare to</span>
+                        <input
+                          type="date"
+                          value={cmpCompareFrom}
+                          max={cmpCompareTo || undefined}
+                          onChange={e => setCmpCompareFrom(e.target.value)}
+                          style={s.cmpDateInput}
+                        />
+                        <span style={{ fontSize:"12px", color:"#A8AECB" }}>to</span>
+                        <input
+                          type="date"
+                          value={cmpCompareTo}
+                          min={cmpCompareFrom || undefined}
+                          onChange={e => setCmpCompareTo(e.target.value)}
                           style={s.cmpDateInput}
                         />
                       </div>
@@ -2000,45 +2019,6 @@ export default function CounselorDashboard() {
                       <span style={{ fontSize:"11.5px", color:"#A8AECB" }}>Pick a start and end date</span>
                     )}
                   </div>
-
-                  {/* A custom range shows totals only by default — it never
-                      guesses a "previous" window to diff against. Comparing
-                      is opt-in, and only against a second range the
-                      counselor enters themselves. */}
-                  {cmpPeriod === "custom" && !customIncomplete && (
-                    <div style={{ ...s.ovFilterBar, marginTop:"-8px" }}>
-                      <label style={{ display:"flex", alignItems:"center", gap:"6px", fontSize:"12.5px", color:"#7B7F9E", fontFamily:"'Poppins',sans-serif", cursor:"pointer" }}>
-                        <input
-                          type="checkbox"
-                          checked={cmpCompareOn}
-                          onChange={e => setCmpCompareOn(e.target.checked)}
-                        />
-                        Compare to another range
-                      </label>
-                      {cmpCompareOn && (
-                        <div style={{ display:"flex", alignItems:"center", gap:"6px" }}>
-                          <input
-                            type="date"
-                            value={cmpCompareFrom}
-                            max={cmpCompareTo || undefined}
-                            onChange={e => setCmpCompareFrom(e.target.value)}
-                            style={s.cmpDateInput}
-                          />
-                          <span style={{ fontSize:"12px", color:"#A8AECB" }}>to</span>
-                          <input
-                            type="date"
-                            value={cmpCompareTo}
-                            min={cmpCompareFrom || undefined}
-                            onChange={e => setCmpCompareTo(e.target.value)}
-                            style={s.cmpDateInput}
-                          />
-                        </div>
-                      )}
-                      {cmpCompareOn && (!cmpCompareFrom || !cmpCompareTo) && (
-                        <span style={{ fontSize:"11.5px", color:"#A8AECB" }}>Pick the comparison range's dates</span>
-                      )}
-                    </div>
-                  )}
 
                   {customIncomplete ? (
                     <div style={{ ...s.card, marginBottom:"20px" }}>
