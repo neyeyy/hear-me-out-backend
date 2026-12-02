@@ -303,11 +303,12 @@ export default function CounselorDashboard() {
   const [appointments,   setAppointments] = useState({});
   const [apptList,       setApptList]     = useState([]);
   const [analytics,      setAnalytics]    = useState(null);
-  const [cmpPeriod,         setCmpPeriod]         = useState("month");
-  const [cmpCustomFrom,     setCmpCustomFrom]     = useState("");
-  const [cmpCustomTo,       setCmpCustomTo]       = useState("");
-  const [cmpCompareFrom,    setCmpCompareFrom]    = useState("");
-  const [cmpCompareTo,      setCmpCompareTo]      = useState("");
+  // Same filter as the Overview tab (All time / Day / Month / Year) — this
+  // section just reports totals for the selected period, no comparing.
+  const [anFilterMode,   setAnFilterMode]   = useState("all");
+  const [anFilterDay,    setAnFilterDay]    = useState(() => new Date().toISOString().slice(0, 10));
+  const [anFilterMonth,  setAnFilterMonth]  = useState(() => new Date().toISOString().slice(0, 7));
+  const [anFilterYear,   setAnFilterYear]   = useState(() => String(new Date().getFullYear()));
   const [comparison,        setComparison]        = useState(null);
   const [comparisonLoading, setComparisonLoading] = useState(false);
   const comparisonLoadedRef = useRef(false);
@@ -467,15 +468,12 @@ export default function CounselorDashboard() {
     } catch (e) { console.log(e); }
   };
 
-  const fetchComparison = async (period, customRange, compareRange) => {
+  const fetchComparison = async (period, customRange) => {
     setComparisonLoading(true);
     try {
-      let qs = period === "custom" && customRange
+      const qs = period === "custom" && customRange
         ? `period=custom&from=${customRange.from}&to=${customRange.to}`
         : `period=${period}`;
-      if (period === "custom" && compareRange) {
-        qs += `&compareFrom=${compareRange.from}&compareTo=${compareRange.to}`;
-      }
       const res = await API.get(`/analytics/comparison?${qs}`);
       setComparison(res.data);
     } catch (e) { console.log(e); }
@@ -490,32 +488,29 @@ export default function CounselorDashboard() {
     fetchAnalytics(ovFilterRange);
   }, [ovFilterMode, ovFilterDay, ovFilterMonth, ovFilterYear]); // eslint-disable-line
 
-  // Lazy-load the period comparison the first time the Analytics tab is
-  // opened, then refetch whenever the counselor switches week/month/year.
+  // Lazy-load the Analytics totals the first time that tab is opened, then
+  // refetch whenever the counselor switches the All time/Day/Month/Year
+  // filter — same filter, same behavior, as the Overview tab.
   useEffect(() => {
     if (tab === "analytics" && !comparisonLoadedRef.current) {
       comparisonLoadedRef.current = true;
-      fetchComparison(cmpPeriod);
+      fetchComparison("all");
     }
   }, [tab]); // eslint-disable-line
   useEffect(() => {
     if (!comparisonLoadedRef.current) return;
-    if (cmpPeriod === "custom") {
-      // Wait for both ends of the range before asking the backend — an
-      // incomplete range isn't a valid window yet. A custom range never
-      // auto-picks a "previous" stretch to diff against (unlike week/month/
-      // year) — it only compares against a second range the counselor
-      // enters themselves, once both of those dates are also filled in.
-      if (cmpCustomFrom && cmpCustomTo) {
-        const compareRange = cmpCompareFrom && cmpCompareTo
-          ? { from: cmpCompareFrom, to: cmpCompareTo }
-          : null;
-        fetchComparison("custom", { from: cmpCustomFrom, to: cmpCustomTo }, compareRange);
-      }
-      return;
+    if (anFilterMode === "all") {
+      fetchComparison("all");
+    } else if (anFilterMode === "day" && anFilterDay) {
+      fetchComparison("custom", { from: anFilterDay, to: anFilterDay });
+    } else if (anFilterMode === "month" && anFilterMonth) {
+      const [y, m] = anFilterMonth.split("-").map(Number);
+      const lastDay = new Date(y, m, 0).getDate();
+      fetchComparison("custom", { from: `${anFilterMonth}-01`, to: `${anFilterMonth}-${String(lastDay).padStart(2, "0")}` });
+    } else if (anFilterMode === "year" && anFilterYear) {
+      fetchComparison("custom", { from: `${anFilterYear}-01-01`, to: `${anFilterYear}-12-31` });
     }
-    fetchComparison(cmpPeriod);
-  }, [cmpPeriod, cmpCustomFrom, cmpCustomTo, cmpCompareFrom, cmpCompareTo]); // eslint-disable-line
+  }, [anFilterMode, anFilterDay, anFilterMonth, anFilterYear]); // eslint-disable-line
 
   // Pop a toast in the corner for ~5s, restarting the timer if another arrives
   const showToast = useCallback((text) => {
@@ -1890,49 +1885,14 @@ export default function CounselorDashboard() {
                 every judgment call stays with the Guidance Office. One
                 shared filter drives every category card below it. */}
             {(() => {
-              const PERIOD_LABEL = { all: "All Time", week: "Week", month: "Month", year: "Year", custom: "Custom Range" };
               const fmtRange = (r) => r ? `${new Date(r.from).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})} – ${new Date(r.to).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}` : "";
-              // A custom range never guesses a "previous" window — the
-              // backend only returns one when the counselor fills in a
-              // second, explicit comparison range, which shows up here as a
-              // real (non-epoch) previousRange.
-              const hasComparison = cmpPeriod === "custom"
-                ? !!(comparison && new Date(comparison.previousRange.from).getTime() !== 0)
-                : cmpPeriod !== "all";
-              const showDelta = hasComparison;
-              // Clicking "Custom" doesn't fetch anything until both dates are
-              // picked, so without this guard the cards would keep showing
-              // whatever period was selected before — stale data silently
-              // relabeled as "the previous period".
-              const customIncomplete = cmpPeriod === "custom" && (!cmpCustomFrom || !cmpCustomTo);
-              const vsLabel = cmpPeriod === "custom" ? "the comparison range" : `last ${PERIOD_LABEL[cmpPeriod].toLowerCase()}`;
-
-              const Delta = ({ current, previous, goodDirection = "down" }) => {
-                const diff = current - previous;
-                const pct = previous > 0 ? Math.round((diff / previous) * 100) : (current > 0 ? 100 : 0);
-                if (diff === 0) return <span style={{ fontSize:"12px", fontWeight:700, color:"#A8AECB" }}>▬ No change</span>;
-                const isGood = goodDirection === "down" ? diff < 0 : diff > 0;
-                const color = isGood ? "#38C9B8" : "#F87171";
-                return (
-                  <span style={{ fontSize:"12px", fontWeight:700, color }}>
-                    {diff > 0 ? "▲" : "▼"} {Math.abs(pct)}% vs {vsLabel}
-                  </span>
-                );
-              };
 
               // Big, bold number tiles — matches the Session Statistics style
               // elsewhere on this page instead of cramped text rows.
-              const Tile = ({ label, value, previous, color = "#2D3047", goodDirection = "down" }) => (
+              const Tile = ({ label, value, color = "#2D3047" }) => (
                 <div style={s.cmpTile}>
                   <div style={{ ...s.cmpTileValue, color }}>{value}</div>
                   <div style={s.cmpTileLabel}>{label}</div>
-                  {showDelta && (
-                    <div style={{ marginTop:"6px" }}>
-                      {goodDirection === "neutral"
-                        ? <span style={{ fontSize:"12px", color:"#A8AECB", fontWeight:700 }}>was {previous}</span>
-                        : <Delta current={value} previous={previous} goodDirection={goodDirection} />}
-                    </div>
-                  )}
                 </div>
               );
 
@@ -1947,87 +1907,49 @@ export default function CounselorDashboard() {
 
               return (
                 <>
-                  {/* Shared filter — applies to every comparison card below */}
+                  {/* Same filter as the Overview tab — scopes every card
+                      below to a day, month, or year (or all time); just
+                      totals, no period-over-period comparing. */}
                   <div style={s.ovFilterBar}>
-                    <span style={{ fontSize:"12.5px", fontWeight:700, color:"#7B7F9E", fontFamily:"'Poppins',sans-serif" }}>Compare:</span>
                     <div style={s.ovFilterModeGroup}>
-                      {["all","week","month","year"].map(p => (
+                      {[
+                        { key: "all",   label: "All time" },
+                        { key: "day",   label: "Day" },
+                        { key: "month", label: "Month" },
+                        { key: "year",  label: "Year" },
+                      ].map(m => (
                         <button
-                          key={p}
-                          onClick={() => setCmpPeriod(p)}
-                          style={{ ...s.ovFilterModeBtn, ...(cmpPeriod === p ? s.ovFilterModeBtnActive : {}) }}
+                          key={m.key}
+                          onClick={() => setAnFilterMode(m.key)}
+                          style={{ ...s.ovFilterModeBtn, ...(anFilterMode === m.key ? s.ovFilterModeBtnActive : {}) }}
                         >
-                          {p === "all" ? "All" : `This ${PERIOD_LABEL[p]}`}
+                          {m.label}
                         </button>
                       ))}
-                      <button
-                        onClick={() => setCmpPeriod("custom")}
-                        style={{ ...s.ovFilterModeBtn, ...(cmpPeriod === "custom" ? s.ovFilterModeBtnActive : {}) }}
-                      >
-                        📅 Custom
-                      </button>
                     </div>
-                    {cmpPeriod === "custom" && (
-                      <div style={{ display:"flex", alignItems:"center", gap:"6px", flexWrap:"wrap" }}>
-                        <input
-                          type="date"
-                          value={cmpCustomFrom}
-                          max={cmpCustomTo || undefined}
-                          onChange={e => setCmpCustomFrom(e.target.value)}
-                          style={s.cmpDateInput}
-                        />
-                        <span style={{ fontSize:"12px", color:"#A8AECB" }}>to</span>
-                        <input
-                          type="date"
-                          value={cmpCustomTo}
-                          min={cmpCustomFrom || undefined}
-                          onChange={e => setCmpCustomTo(e.target.value)}
-                          style={s.cmpDateInput}
-                        />
-                        {/* Optional — a custom range only ever compares
-                            against a second range the counselor types in
-                            here themselves, never a guessed one. Leaving
-                            these blank just reports totals for the range above. */}
-                        <span style={{ fontSize:"12px", fontWeight:700, color:"#7B7F9E", margin:"0 2px" }}>compare to</span>
-                        <input
-                          type="date"
-                          value={cmpCompareFrom}
-                          max={cmpCompareTo || undefined}
-                          onChange={e => setCmpCompareFrom(e.target.value)}
-                          style={s.cmpDateInput}
-                        />
-                        <span style={{ fontSize:"12px", color:"#A8AECB" }}>to</span>
-                        <input
-                          type="date"
-                          value={cmpCompareTo}
-                          min={cmpCompareFrom || undefined}
-                          onChange={e => setCmpCompareTo(e.target.value)}
-                          style={s.cmpDateInput}
-                        />
-                      </div>
+                    {anFilterMode === "day" && (
+                      <input type="date" value={anFilterDay} onChange={e => setAnFilterDay(e.target.value)} style={s.ovFilterInput} />
                     )}
-                    {!comparisonLoading && comparison && !customIncomplete && (
+                    {anFilterMode === "month" && (
+                      <input type="month" value={anFilterMonth} onChange={e => setAnFilterMonth(e.target.value)} style={s.ovFilterInput} />
+                    )}
+                    {anFilterMode === "year" && (
+                      <input
+                        type="number"
+                        value={anFilterYear}
+                        onChange={e => setAnFilterYear(e.target.value)}
+                        min="2000" max="2100"
+                        style={{ ...s.ovFilterInput, width: "90px" }}
+                      />
+                    )}
+                    {!comparisonLoading && comparison && (
                       <span style={{ fontSize:"11.5px", color:"#A8AECB" }}>
-                        {cmpPeriod === "all" ? "All-time totals" : !hasComparison ? (
-                          <>Totals for {fmtRange(comparison.currentRange)}</>
-                        ) : (
-                          <>Current: {fmtRange(comparison.currentRange)} &nbsp;vs&nbsp; Previous: {fmtRange(comparison.previousRange)}</>
-                        )}
+                        {anFilterMode === "all" ? "All-time totals" : <>Totals for {fmtRange(comparison.currentRange)}</>}
                       </span>
-                    )}
-                    {customIncomplete && (
-                      <span style={{ fontSize:"11.5px", color:"#A8AECB" }}>Pick a start and end date</span>
                     )}
                   </div>
 
-                  {customIncomplete ? (
-                    <div style={{ ...s.card, marginBottom:"20px" }}>
-                      <div style={s.emptyBox}>
-                        <span style={{ fontSize:"32px" }}>📅</span>
-                        <p style={s.emptyText}>Pick a start and end date above to compare a custom range.</p>
-                      </div>
-                    </div>
-                  ) : comparisonLoading || !comparison ? (
+                  {comparisonLoading || !comparison ? (
                     <div style={{ ...s.card, marginBottom:"20px" }}>
                       <div style={s.emptyBox}>
                         <span style={{ fontSize:"32px" }}>📊</span>
@@ -2041,12 +1963,7 @@ export default function CounselorDashboard() {
                         <CardHead icon="🧠" color="#F87171" title="Assessment Severity Trend" />
                         <div style={s.cmpTileGrid}>
                           {["HIGH","MEDIUM","LOW"].map(sev => (
-                            <Tile
-                              key={sev} label={sev} color={SEV_COLOR[sev]}
-                              value={comparison.severityTrend.current[sev]}
-                              previous={comparison.severityTrend.previous[sev]}
-                              goodDirection={sev === "LOW" ? "up" : "down"}
-                            />
+                            <Tile key={sev} label={sev} color={SEV_COLOR[sev]} value={comparison.severityTrend.current[sev]} />
                           ))}
                         </div>
                       </div>
@@ -2057,14 +1974,13 @@ export default function CounselorDashboard() {
                         {comparison.topConcerns.current.length === 0 ? (
                           <div style={s.emptyBox}>
                             <span style={{ fontSize:"32px" }}>🏷️</span>
-                            <p style={s.emptyText}>No concerns logged{cmpPeriod !== "all" ? " this period" : ""}.</p>
+                            <p style={s.emptyText}>No concerns logged{anFilterMode !== "all" ? " this period" : ""}.</p>
                           </div>
                         ) : (
                           <div style={s.cmpTileGrid}>
-                            {comparison.topConcerns.current.map(({ concern, count }) => {
-                              const prevCount = comparison.topConcerns.previous.find(c => c.concern === concern)?.count || 0;
-                              return <Tile key={concern} label={concern} value={count} previous={prevCount} goodDirection="down" />;
-                            })}
+                            {comparison.topConcerns.current.map(({ concern, count }) => (
+                              <Tile key={concern} label={concern} value={count} />
+                            ))}
                           </div>
                         )}
                       </div>
@@ -2073,24 +1989,14 @@ export default function CounselorDashboard() {
                       <div style={{ ...s.card, marginBottom:"20px" }}>
                         <CardHead icon="📅" color="#5B6BD8" title="Counseling & Appointment Trends" />
                         <div style={s.cmpTileGrid}>
-                          <Tile
-                            label="Counseling notes logged" color="#5B6BD8"
-                            value={comparison.counselingTrend.current.notes}
-                            previous={comparison.counselingTrend.previous.notes}
-                            goodDirection="up"
-                          />
+                          <Tile label="Counseling notes logged" color="#5B6BD8" value={comparison.counselingTrend.current.notes} />
                           {[
-                            { label:"Appointments booked", key:"booked",    good:"neutral" },
-                            { label:"Completed",            key:"done",      good:"up" },
-                            { label:"Missed",               key:"missed",    good:"down" },
-                            { label:"Cancelled",            key:"cancelled", good:"down" },
-                          ].map(({ label, key, good }) => (
-                            <Tile
-                              key={key} label={label} color="#2D3047"
-                              value={comparison.appointmentTrend.current[key]}
-                              previous={comparison.appointmentTrend.previous[key]}
-                              goodDirection={good}
-                            />
+                            { label:"Appointments booked", key:"booked" },
+                            { label:"Completed",            key:"done" },
+                            { label:"Missed",               key:"missed" },
+                            { label:"Cancelled",            key:"cancelled" },
+                          ].map(({ label, key }) => (
+                            <Tile key={key} label={label} color="#2D3047" value={comparison.appointmentTrend.current[key]} />
                           ))}
                         </div>
                       </div>
@@ -2100,21 +2006,16 @@ export default function CounselorDashboard() {
                         <CardHead icon="📈" color="#38C9B8" title="Student Assessment Progress" />
                         <div style={s.cmpTileGrid}>
                           {[
-                            { label:"Improving",  key:"improving",   color:"#38C9B8", good:"up" },
-                            { label:"Worsening",  key:"worsening",   color:"#F87171", good:"down" },
-                            { label:"Unchanged",  key:"unchanged",   color:"#A8AECB", good:"neutral" },
-                            { label:"First assessment", key:"newBaseline", color:"#5B6BD8", good:"neutral" },
-                          ].map(({ label, key, color, good }) => (
-                            <Tile
-                              key={key} label={label} color={color}
-                              value={comparison.assessmentProgress.current[key]}
-                              previous={comparison.assessmentProgress.previous[key]}
-                              goodDirection={good}
-                            />
+                            { label:"Improving",  key:"improving",   color:"#38C9B8" },
+                            { label:"Worsening",  key:"worsening",   color:"#F87171" },
+                            { label:"Unchanged",  key:"unchanged",   color:"#A8AECB" },
+                            { label:"First assessment", key:"newBaseline", color:"#5B6BD8" },
+                          ].map(({ label, key, color }) => (
+                            <Tile key={key} label={label} color={color} value={comparison.assessmentProgress.current[key]} />
                           ))}
                         </div>
                         <p style={{ fontSize:"11px", color:"#A8AECB", marginTop:"14px" }}>
-                          Based on each student's latest assessment {cmpPeriod === "all" ? "" : "this period "}vs the one immediately before it.
+                          Based on each student's latest assessment {anFilterMode === "all" ? "" : "this period "}vs the one immediately before it.
                         </p>
                       </div>
 
@@ -2122,18 +2023,8 @@ export default function CounselorDashboard() {
                       <div style={{ ...s.card, marginBottom:"20px" }}>
                         <CardHead icon="📁" color="#7C6FCD" title="Active & Resolved Cases" />
                         <div style={s.cmpTileGrid}>
-                          <Tile
-                            label="Cases opened" color="#5B6BD8"
-                            value={comparison.casesOpened.current}
-                            previous={comparison.casesOpened.previous}
-                            goodDirection="neutral"
-                          />
-                          <Tile
-                            label="Cases resolved" color="#38C9B8"
-                            value={comparison.caseEvents.current.resolved}
-                            previous={comparison.caseEvents.previous.resolved}
-                            goodDirection="up"
-                          />
+                          <Tile label="Cases opened" color="#5B6BD8" value={comparison.casesOpened.current} />
+                          <Tile label="Cases resolved" color="#38C9B8" value={comparison.caseEvents.current.resolved} />
                         </div>
                         <div style={{ marginTop:"18px", paddingTop:"14px", borderTop:"1px solid #F0F2F8" }}>
                           <div style={{ fontSize:"11px", fontWeight:700, color:"#A8AECB", marginBottom:"10px", textTransform:"uppercase", letterSpacing:"0.04em" }}>Current caseload snapshot</div>
@@ -4067,11 +3958,6 @@ const s = {
   },
   cmpTileLabel: {
     fontSize: "12.5px", color: "#7B7F9E", fontWeight: "600", fontFamily: "'Poppins',sans-serif",
-  },
-  cmpDateInput: {
-    fontSize: "12.5px", fontFamily: "'Poppins',sans-serif", color: "#2D3047",
-    border: "1.5px solid #E8EAF6", borderRadius: "8px", padding: "5px 8px",
-    background: "#fff", cursor: "pointer",
   },
 
   /* ── Overview date filter ── */
