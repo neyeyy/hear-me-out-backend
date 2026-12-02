@@ -9,6 +9,8 @@ const {
   cancelAppointment,
   confirmAppointment,
   declineAppointment,
+  studentConfirmAppointment,
+  studentDeclineAppointment,
   getAppointmentHistory,
   acceptVacancyOffer,
   getAvailableSlots,
@@ -26,5 +28,7 @@ router.patch('/:id',           authMiddleware, updateAppointmentStatus);
 router.patch('/:id/cancel',    authMiddleware, cancelAppointment);
 router.patch('/:id/confirm',   authMiddleware, confirmAppointment);
 router.patch('/:id/decline',   authMiddleware, declineAppointment);
+router.patch('/:id/student-confirm', authMiddleware, studentConfirmAppointment);
+router.patch('/:id/student-decline', authMiddleware, studentDeclineAppointment);
 
 module.exports = router;

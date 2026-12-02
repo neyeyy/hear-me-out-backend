@@ -36,7 +36,7 @@ async function countActiveApptsOnDay(date) {
   const dayEnd   = new Date(date); dayEnd.setHours(23, 59, 59, 999);
   return Appointment.countDocuments({
     scheduleDate: { $gte: dayStart, $lte: dayEnd },
-    status: { $in: ['AWAITING_CONFIRMATION', 'PENDING', 'ONGOING'] },
+    status: { $in: ['AWAITING_CONFIRMATION', 'AWAITING_STUDENT_CONFIRMATION', 'PENDING', 'ONGOING'] },
   });
 }
 
@@ -100,7 +100,7 @@ async function hasOverlap(candidateStart, durationMinutes) {
 
   const existing = await Appointment.find({
     scheduleDate: { $gte: dayStart, $lte: dayEnd },
-    status: { $in: ['AWAITING_CONFIRMATION', 'PENDING', 'ONGOING'] },
+    status: { $in: ['AWAITING_CONFIRMATION', 'AWAITING_STUDENT_CONFIRMATION', 'PENDING', 'ONGOING'] },
   });
   const candidateEnd = new Date(candidateStart.getTime() + durationMinutes * 60000);
 
@@ -165,7 +165,7 @@ const createAutoAppointment = async (studentId, severity, source, counselorChoic
     // 🚫 Prevent duplicate active appointments
     const existing = await Appointment.findOne({
       studentId,
-      status: { $in: ["AWAITING_CONFIRMATION", "PENDING", "ONGOING"] }
+      status: { $in: ["AWAITING_CONFIRMATION", "AWAITING_STUDENT_CONFIRMATION", "PENDING", "ONGOING"] }
     });
 
     if (existing) {
@@ -281,7 +281,7 @@ exports.createAssessment = async (req, res) => {
     } else if (severity === "LOW") {
       const existingAppt = await Appointment.findOne({
         studentId,
-        status: { $in: ["AWAITING_CONFIRMATION", "PENDING", "ONGOING"] }
+        status: { $in: ["AWAITING_CONFIRMATION", "AWAITING_STUDENT_CONFIRMATION", "PENDING", "ONGOING"] }
       });
       if (!existingAppt) {
         // Schedule LOW risk 2 days out (next available slot from then)
