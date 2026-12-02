@@ -170,6 +170,13 @@ function formatSlotLabel(h, m) {
   return `${h12}:${String(m).padStart(2, "0")} ${period}`;
 }
 
+// Shared "Mon, Jan 5, 2:30 PM" style used by every schedule-change chat notice.
+function formatApptDateTime(d) {
+  return new Date(d).toLocaleString("en-US", {
+    weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+  });
+}
+
 // 📅 GET AVAILABLE SLOTS for a given date — powers the student's booking calendar.
 // Never reveals who a slot is booked by, only whether it's open.
 exports.getAvailableSlots = async (req, res) => {
@@ -415,7 +422,16 @@ exports.createAppointment = async (req, res) => {
       status: "PENDING"
     });
 
-    req.app.get('io')?.emit('appointmentsChanged');
+    const io = req.app.get('io');
+    const roomId = String(studentId);
+    const confirmation = await Message.create({
+      roomId,
+      senderId: "system",
+      message: `✅ Appointment confirmed for ${formatApptDateTime(scheduleDate)} with ${appointment.counselorName}.`,
+      seen: false,
+    });
+    io?.to(roomId).emit("receiveMessage", confirmation);
+    io?.emit('appointmentsChanged');
 
     res.json({
       success: true,
@@ -521,7 +537,16 @@ exports.cancelAppointment = async (req, res) => {
     appointment.cancelReason = cancelReason || null;
     await appointment.save();
 
-    req.app.get('io')?.emit('appointmentsChanged');
+    const io = req.app.get('io');
+    const roomId = String(studentId);
+    const notice = await Message.create({
+      roomId,
+      senderId: "system",
+      message: `❌ Appointment for ${formatApptDateTime(appointment.scheduleDate)} was cancelled by the student.`,
+      seen: false,
+    });
+    io?.to(roomId).emit("receiveMessage", notice);
+    io?.emit('appointmentsChanged');
 
     res.json({ success: true, message: "Appointment cancelled", appointment });
   } catch (error) {
@@ -586,7 +611,22 @@ exports.updateAppointmentStatus = async (req, res) => {
     }
 
     const appointment = await Appointment.findByIdAndUpdate(id, update, { new: true });
-    req.app.get('io')?.emit('appointmentsChanged');
+    const io = req.app.get('io');
+
+    // Only the schedule itself moving is worth a chat confirmation — a plain
+    // status flip (e.g. marking DONE) doesn't need one.
+    if (update.scheduleDate) {
+      const roomId = String(appointment.studentId);
+      const notice = await Message.create({
+        roomId,
+        senderId: "system",
+        message: `📅 The counselor rescheduled your appointment to ${formatApptDateTime(appointment.scheduleDate)}.`,
+        seen: false,
+      });
+      io?.to(roomId).emit("receiveMessage", notice);
+    }
+    io?.emit('appointmentsChanged');
+
     res.json({ success: true, message: "Appointment updated", appointment });
 
   } catch (error) {
