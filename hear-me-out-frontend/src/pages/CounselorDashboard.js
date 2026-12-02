@@ -313,7 +313,6 @@ export default function CounselorDashboard() {
   const [anFilterTo,     setAnFilterTo]     = useState("");
   const [comparison,        setComparison]        = useState(null);
   const [comparisonLoading, setComparisonLoading] = useState(false);
-  const comparisonLoadedRef = useRef(false);
   const [search,         setSearch]       = useState("");
   const [sevFilter,      setSevFilter]    = useState("HIGH");
   const [loading,        setLoading]      = useState(true);
@@ -490,17 +489,14 @@ export default function CounselorDashboard() {
     fetchAnalytics(ovFilterRange);
   }, [ovFilterMode, ovFilterDay, ovFilterMonth, ovFilterYear]); // eslint-disable-line
 
-  // Lazy-load the Analytics totals the first time that tab is opened, then
-  // refetch whenever the counselor switches the All time/Day/Month/Year
-  // filter — same filter, same behavior, as the Overview tab.
+  // Refetch the Analytics totals every time the counselor switches onto
+  // that tab (counselor notes/assessments added elsewhere, e.g. from a
+  // student's profile, would otherwise leave this showing stale totals
+  // from before those were created), and whenever the All time/Day/Month/
+  // Year filter changes while already on it — same filter, same behavior,
+  // as the Overview tab.
   useEffect(() => {
-    if (tab === "analytics" && !comparisonLoadedRef.current) {
-      comparisonLoadedRef.current = true;
-      fetchComparison("all");
-    }
-  }, [tab]); // eslint-disable-line
-  useEffect(() => {
-    if (!comparisonLoadedRef.current) return;
+    if (tab !== "analytics") return;
     if (anFilterMode === "all") {
       fetchComparison("all");
     } else if (anFilterMode === "day" && anFilterDay) {
@@ -514,7 +510,7 @@ export default function CounselorDashboard() {
     } else if (anFilterMode === "custom" && anFilterFrom && anFilterTo) {
       fetchComparison("custom", { from: anFilterFrom, to: anFilterTo });
     }
-  }, [anFilterMode, anFilterDay, anFilterMonth, anFilterYear, anFilterFrom, anFilterTo]); // eslint-disable-line
+  }, [tab, anFilterMode, anFilterDay, anFilterMonth, anFilterYear, anFilterFrom, anFilterTo]); // eslint-disable-line
 
   // Pop a toast in the corner for ~5s, restarting the timer if another arrives
   const showToast = useCallback((text) => {
@@ -3214,6 +3210,13 @@ export default function CounselorDashboard() {
                             <div style={{ fontSize:"12.5px", fontWeight:700, color:"#2D3047" }}>
                               Counseling note — {CASE_STATUS[item.data.caseStatus || "ACTIVE"].label}
                             </div>
+                            {item.data.concerns && item.data.concerns.length > 0 && (
+                              <div style={{ display:"flex", gap:"4px", flexWrap:"wrap", marginTop:"3px" }}>
+                                {item.data.concerns.map(c => (
+                                  <span key={c} style={{ ...s.pill, fontSize:"9.5px", background:"#F0F2F8", color:"#7B7F9E" }}>{c}</span>
+                                ))}
+                              </div>
+                            )}
                             <div style={{ fontSize:"12px", color:"#2D3047", marginTop:"2px" }}>{item.data.text}</div>
                             {item.data.interventions && (
                               <div style={{ fontSize:"11.5px", color:"#5B6BD8", marginTop:"2px" }}><strong>Interventions:</strong> {item.data.interventions}</div>
